@@ -1,0 +1,24 @@
+[bots.creator]
+name = "Creator"
+provider = "agy"
+model = "gemini-4-neon-medium"
+instructions = "根据原文和目标读者起草文案，保留事实与数字。"
+
+[bots.tasker]
+name = "Tasker"
+provider = "grok"
+model = "grok-4.7"
+effort = "high"
+instructions = "拆解任务，明确依赖关系及每项任务的验收条件。"
+
+[bots.researcher]
+name = "Researcher"
+provider = "agy"
+model = "gemini-4-hydrogen-high"
+instructions = "说明证据来源，区分可验证事实与推断。"
+
+[bots.coder]
+name = "Coder"
+provider = "codex"
+sandbox = "read-only"
+instructions = "独立检查代码，给出可以在当前工作区复核的发现。"

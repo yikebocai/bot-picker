@@ -1,0 +1,58 @@
+# Bot Picker
+
+在 Codex 桌面输入框里输入 `@`，选一个有名字的机器人，把任务交给它绑定的本机 CLI。回复会回到发起任务的聊天。
+
+| 选择 | 运行程序 | 初始配置 |
+| --- | --- | --- |
+| `@Creator` | Antigravity CLI (`agy`) | Gemini 4 Neon Medium，负责写作 |
+| `@Tasker` | Grok CLI (`grok`) | Grok 4.7，推理强度 high，负责拆解任务 |
+| `@Researcher` | Antigravity CLI (`agy`) | Gemini 4 Hydrogen High，负责调研 |
+| `@Coder` | Codex CLI (`codex exec`) | 沿用 CLI 默认模型，只读代码审查 |
+
+## 安装
+
+适用于 macOS 和 Linux 本地项目。需要 Python 3.11+、[uv](https://docs.astral.sh/uv/)、支持 `codex plugin` 的 Codex CLI，以及所选角色使用的已登录 CLI。可用 `agy models`、`grok models` 核对自己账号下的模型 ID。
+
+```sh
+git clone https://github.com/yikebocai/bot-picker.git
+cd bot-picker
+uv sync --locked
+uv run --locked bots sync
+```
+
+在 Codex 桌面打开一个本地项目会话，输入 `@Coder` 并从候选中选中插件，再输入「审查当前 diff，重点看重试会不会重复发布」。已打开的 App 如尚未刷新插件列表，可重新启动。可用以下命令检查已安装的角色。
+
+```sh
+codex plugin list --marketplace bot-picker
+```
+
+## 配置角色
+
+首次同步会创建 `~/.config/bot-picker/bots.toml`。每个角色有稳定的 ID、自定义显示名称、CLI、模型和指令。默认配置见 [defaults.toml](bot_picker/defaults.toml)。
+
+```toml
+[bots.reviewer]
+name = "Reviewer"
+provider = "codex"
+instructions = "检查当前 diff，列出有文件位置和复现依据的问题。"
+sandbox = "read-only"
+timeout = 180
+```
+
+修改模型、指令、推理强度或超时后，下次调用即会读取。新增、改名或删除角色后，在仓库目录重新运行 `uv run --locked bots sync`。也可以用 `bots --config /absolute/path/bots.toml sync` 选择配置文件。同步生成的 marketplace 默认位于 `~/.local/share/bot-picker`，插件使用安装时的 Python 环境。移动仓库或重建环境后请再同步一次。
+
+如果某个 Codex 角色需要写代码，可单独设置 `sandbox = "workspace-write"`。它会把执行交回当前会话的 shell，在宿主权限范围内启动子 Codex。默认 Coder 使用只读沙箱，Antigravity 和 Grok 使用各自的 plan 模式及沙箱。
+
+## 工作方式
+
+每个角色安装为独立的 Codex 插件，包含一条委派指令和一个绑定角色的 stdio MCP 工具。主会话将本次任务、实际工作目录和必要的前文交给工具。运行器校验目录属于 MCP 客户端声明的项目范围；客户端未声明根目录时，使用 MCP 进程的启动目录。运行器从配置读取模型，用参数数组启动 CLI，并返回本次运行的 ID、状态、模型信息和最终答复。
+
+每次调用都是独立任务。需要引用前文时，主会话会提取相关内容。默认超时为 300 秒，可按角色设置为 1 至 3600 秒。CLI 失败、超时和缺少最终输出都会返回错误。调用取消时，运行器会结束本次 CLI 进程组。子 Codex 禁用插件加载以避免重复点名。
+
+## 开发验证
+
+```sh
+uv run --locked python -m unittest discover -s tests -v
+```
+
+测试覆盖默认路由、模型参数、工作目录、配置更新、插件同步、CLI 错误、超时和取消。上述测试在本机运行，无需向模型发起请求。
