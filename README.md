@@ -1,17 +1,19 @@
 # Bot Picker
 
-在 Codex 桌面输入框里输入 `@`，选一个有名字的机器人，把任务交给它绑定的本机 CLI。回复会回到发起任务的聊天。
+**English** · [简体中文](README.zh-CN.md)
 
-| 选择 | 运行程序 | 初始配置 |
+Pick a bot with `@` in the Codex desktop app to delegate a task to a local CLI. The answer comes back to the same conversation. Pick a squad when you want Codex to coordinate several bots.
+
+| Mention | Local CLI | Default role and model |
 | --- | --- | --- |
-| `@Creator` | Antigravity CLI (`agy`) | Gemini 4 Neon Medium，负责写作 |
-| `@Tasker` | Grok CLI (`grok`) | Grok 4.7，推理强度 high，负责拆解任务 |
-| `@Researcher` | Antigravity CLI (`agy`) | Gemini 4 Hydrogen High，负责调研 |
-| `@Coder` | Codex CLI (`codex exec`) | 沿用 CLI 默认模型，只读代码审查 |
+| `@Creator` | Antigravity (`agy`) | Draft copy with Gemini 4 Neon Medium |
+| `@Tasker` | Grok (`grok`) | Break work into tasks with Grok 4.7 and high reasoning effort |
+| `@Researcher` | Antigravity (`agy`) | Research and check sources with Gemini 4 Hydrogen High |
+| `@Coder` | Codex (`codex exec`) | Review code in a read-only sandbox using your CLI's default model |
 
-## 安装
+## Install and try a bot
 
-适用于 macOS 和 Linux 本地项目。需要 Python 3.11+、[uv](https://docs.astral.sh/uv/)、支持 `codex plugin` 的 Codex CLI，以及所选角色使用的已登录 CLI。可用 `agy models`、`grok models` 核对自己账号下的模型 ID。
+Use a local project on macOS or Linux. You'll need Python 3.11 or later, [uv](https://docs.astral.sh/uv/), a Codex CLI with the `codex plugin` command, and the CLI for each bot you intend to use. Sign in to those CLIs. Run `agy models` or `grok models` to check the model IDs available to your account.
 
 ```sh
 git clone https://github.com/yikebocai/bot-picker.git
@@ -20,57 +22,62 @@ uv sync --locked
 uv run --locked bots sync
 ```
 
-在 Codex 桌面打开一个本地项目会话，输入 `@Coder` 并从候选中选中插件，再输入「审查当前 diff，重点看重试会不会重复发布」。已打开的 App 如尚未刷新插件列表，可重新启动。可用以下命令检查已安装的角色。
+Open a local project in the Codex desktop app. Type `@Coder`, select the plugin from the menu, and ask “Review the current diff. Could a retry publish the same item twice?” If the menu hasn't refreshed, restart the app. Use this command to check which plugins are installed.
 
 ```sh
 codex plugin list --marketplace bot-picker
 ```
 
-## 配置角色
+## Configure a bot
 
-首次同步会创建 `~/.config/bot-picker/bots.toml`。每个角色有稳定的 ID、自定义显示名称、CLI、模型和指令。默认配置见 [defaults.toml](bot_picker/defaults.toml)。
+The first sync creates `~/.config/bot-picker/bots.toml` from the [bundled defaults](bot_picker/defaults.toml). Each bot has a stable ID, a display name, a provider and instructions. To add a reviewer, append the following entry and run sync again.
 
 ```toml
 [bots.reviewer]
 name = "Reviewer"
-provider = "codex"
-instructions = "检查当前 diff，列出有文件位置和复现依据的问题。"
+provider = "agy"
+model = "gemini-4-carbon-medium"
+instructions = "Review the submitted material. For code, identify the location and impact of defects. For articles, check claims and sources."
 sandbox = "read-only"
 timeout = 180
 ```
 
-修改模型、指令、推理强度或超时后，下次调用即会读取。新增、改名或删除角色后，在仓库目录重新运行 `uv run --locked bots sync`。也可以用 `bots --config /absolute/path/bots.toml sync` 选择配置文件。同步生成的 marketplace 默认位于 `~/.local/share/bot-picker`，插件使用安装时的 Python 环境。移动仓库或重建环境后请再同步一次。
+Use `provider` to select `agy`, `grok` or `codex`. Antigravity and Grok require a model ID. Omit `model` for Codex to use the local CLI default. Grok accepts `low`, `medium` or `high` in the `effort` field. Antigravity includes effort in the model ID, for example `gemini-4-neon-high`.
 
-如果某个 Codex 角色需要写代码，可单独设置 `sandbox = "workspace-write"`。它会把执行交回当前会话的 shell，在宿主权限范围内启动子 Codex。默认 Coder 使用只读沙箱，Antigravity 和 Grok 使用各自的 plan 模式及沙箱。
+Changes to the provider, model, effort, instructions or timeout take effect on the next call. After adding, renaming or removing a bot, run `uv run --locked bots sync` from the repository. To use a different configuration file, run `uv run --locked bots --config /absolute/path/bots.toml sync`. The generated marketplace lives in `~/.local/share/bot-picker` by default. Sync again after moving the checkout or rebuilding its Python environment.
 
-## 配置小队
+To let a Codex bot edit files, set `sandbox = "workspace-write"` for that bot. Its task runs through the host session's shell under that session's permissions. The bundled Coder uses a read-only sandbox. Antigravity and Grok workers use their CLI's plan mode and sandbox.
 
-在 Codex 输入框选择 `@Studio`，例如「请让 Researcher 比较这两个方案，再让 Creator 根据比较结果写一段建议」。当前 Codex 会话默认担任队长，读取成员职责和小队指令，选择成员并给出具体任务。成员返回后，队长可以安排下一位成员、交付最终结果，或说明需要补充什么。前一位成员的交付物会随下一次分派传递，最终结果附带实际调用顺序。
+## Use a squad
 
-新安装默认包含 Studio。在已有配置中，可以追加下面的小队，也可以把成员 ID 换成自己的 Bot。`members` 列出可接单的 Bot。每个 Bot 可参加多个小队。
+Select `@Studio` and ask “Have Researcher compare these two proposals, then have Creator write a recommendation.” By default, the current Codex session leads. It chooses a member, passes the assignment and relevant context, then uses the member's result to decide the next step or deliver the answer.
+
+Studio is included on a fresh install. To create a second squad, copy this structure and choose a new ID, display name and roster. A bot can belong to several squads.
 
 ```toml
 [squads.studio]
 name = "Studio"
 members = ["creator", "researcher", "coder", "tasker"]
-instructions = "按需分派写作、调研和代码审查，交付前核对成员结果。"
+instructions = "Route writing, research and code review to the appropriate member. Check the result before delivery."
 max_handoffs = 3
 ```
 
-新增、改名或删除小队后运行 `bots sync`，已有小队的指令和名单在下次调用时生效。省略 `leader` 即由当前 Codex 会话直接分派和汇总，无需启动队长 CLI。若希望固定由某个 Bot 协调，可以设置 `leader = "tasker"` 并将 `tasker` 从成员列表移除。一次点名对应一次串行协作，默认最多分派 3 次。队长可以提前交付。成员运行失败或超过分派上限时，会报告错误和已有交付物。每个 Bot 沿用自己的 CLI、模型和超时，宿主协调的分派凭据有效期为一小时，显式队长运行的总超时为一小时。
+Run `bots sync` after adding, renaming or removing a squad. Changes to an existing squad's instructions and roster apply on the next run. Omit `leader` to have the current session coordinate directly. To use a specific bot as leader, set `leader = "tasker"` and remove `tasker` from `members`.
 
-默认模式下，Codex 在对话里分派成员，只有选中可写成员时才把该任务交给宿主 shell。显式配置的 Bot 队长使用只读模式协调；这种小队包含可写成员时，整个运行交给宿主 shell。
+Assignments run one at a time. The default budget is three assignments. The leader can finish earlier, and failures are reported with the work completed so far. Each member uses its own CLI, model and timeout. Host-led runs accept assignments for one hour. Runs with an explicit bot leader have a one-hour overall timeout.
 
-## 工作方式
+A host-led squad hands a write-capable assignment to the current session's shell when that member is selected. An explicit bot leader coordinates in read-only mode. If its roster contains a write-capable member, the entire squad runs through the host shell.
 
-每个角色安装为独立的 Codex 插件，包含一条委派指令和一个绑定角色的 stdio MCP 工具。主会话将本次任务、实际工作目录和必要的前文交给工具。运行器校验目录属于 MCP 客户端声明的项目范围；客户端未声明根目录时，使用 MCP 进程的启动目录。运行器从配置读取模型，用参数数组启动 CLI，并返回本次运行的 ID、状态、模型信息和最终答复。
+## How it works
 
-每次调用都是独立任务。需要引用前文时，主会话会提取相关内容。默认超时为 300 秒，可按角色设置为 1 至 3600 秒。CLI 失败、超时和缺少最终输出都会返回错误。调用取消时，运行器会结束本次 CLI 进程组。子 Codex 禁用插件加载以避免重复点名。
+Each bot gets a Codex plugin backed by a local Python MCP server. Codex passes the task, working directory and relevant conversation context to the plugin. The runner checks the directory against the project's MCP roots, using its startup directory when the client doesn't advertise roots. It reads the bot configuration, launches the CLI and returns the run ID, status, model information and final answer.
 
-## 开发验证
+Each call starts a fresh task. The default per-bot timeout is 300 seconds, configurable from 1 to 3600. The runner reports CLI errors, timeouts and missing answers. Cancellation stops the CLI process group. Child Codex processes run with plugin loading disabled to prevent recursive delegation.
+
+## Run the tests
 
 ```sh
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-测试覆盖默认路由、模型参数、工作目录、配置更新、插件同步、CLI 错误、超时和取消。上述测试在本机运行，无需向模型发起请求。
+The suite runs locally with test doubles and covers routing, model arguments, project roots, configuration changes, plugin sync, squads, CLI failures, timeouts and cancellation.
