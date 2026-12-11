@@ -74,7 +74,9 @@ class RoleEndpointTests(unittest.IsolatedAsyncioTestCase):
             root = Path(folder).resolve()
             config = root / "bots.toml"
             config.write_text(Path(cli.__file__).with_name("defaults.toml").read_text()
-                              .replace('sandbox = "read-only"', 'sandbox = "workspace-write"'))
+                              .replace('sandbox = "read-only"', 'sandbox = "workspace-write"')
+                              .replace('members = ["creator", "researcher", "coder", "tasker"]',
+                                       'leader="tasker"\nmembers=["creator","researcher","coder"]'))
             params = StdioServerParameters(command=sys.executable,
                 args=["-I", "-m", "bot_picker.cli", "--config", str(config), "serve", "studio"],
                 cwd=str(root))
@@ -115,3 +117,38 @@ print(json.dumps({'type':'turn.completed'}))
                 self.assertEqual(proc.returncode, 0)
                 self.assertEqual(json.loads(stdout)["text"], "delivered")
                 self.assertEqual((root / "delivery.txt").read_text(), "ok")
+
+    async def test_host_is_leader_and_only_selected_members_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            config = root / "bots.toml"
+            config.write_text(Path(cli.__file__).with_name("defaults.toml").read_text()
+                              .replace("max_handoffs = 3", "max_handoffs = 2")
+                              .replace('sandbox = "read-only"', 'sandbox = "workspace-write"'))
+            worker = root / "agy"
+            worker.write_text("#!" + sys.executable + "\nimport json,sys\n"
+                              "print(json.dumps({'status':'SUCCESS','response':sys.argv[-1]}))\n")
+            worker.chmod(0o755)
+            params = StdioServerParameters(command=sys.executable, args=["-I", "-m", "bot_picker.cli",
+                "--config", str(config), "serve", "studio"], cwd=str(root), env={"PATH": str(root)})
+            async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+                await session.initialize()
+                root_request = {"cwd": str(root), "task": "original task", "context": "user context"}
+                started = (await session.call_tool("run_studio", root_request)).structuredContent
+                self.assertEqual(started["status"], "host_leads")
+                self.assertIn("tasker", started["roster"])
+                assignment = {"run_id": started["run_id"], "task": "draft", "context": "prior work"}
+                rejected = await session.call_tool("assign_studio", dict(assignment, member="studio"))
+                self.assertTrue(rejected.isError)
+                answer = (await session.call_tool("assign_studio",
+                                                  dict(assignment, member="creator"))).structuredContent
+                self.assertEqual(answer["bot"], "creator")
+                self.assertEqual(answer["remaining_handoffs"], 1)
+                for expected in ["original task", "user context", "prior work", "draft"]:
+                    self.assertIn(expected, answer["text"])
+                writer = (await session.call_tool("assign_studio",
+                                                  dict(assignment, member="coder"))).structuredContent
+                self.assertEqual(writer["status"], "requires_host_execution")
+                self.assertEqual(writer["argv"][-2:], ["run-write", "coder"])
+                exhausted = await session.call_tool("assign_studio", dict(assignment, member="creator"))
+                self.assertTrue(exhausted.isError)

@@ -50,8 +50,8 @@ def parse_bots(records) -> dict[str, Bot]:
 @dataclass(frozen=True)
 class Squad:
     name: str
-    leader: str
     members: list[str]
+    leader: str | None = None
     instructions: str = ""
     max_handoffs: int = 3
 
@@ -75,7 +75,7 @@ def registry(path: Path) -> tuple[dict[str, Bot], dict[str, Squad]]:
                 or len(squad.name.splitlines()) != 1 or squad.name != squad.name.strip()
                 or squad.name.casefold() in names):
             raise ValueError(f"{key}: choose a unique, single-line squad name")
-        if not isinstance(squad.leader, str) or squad.leader not in bots:
+        if squad.leader is not None and (not isinstance(squad.leader, str) or squad.leader not in bots):
             raise ValueError(f"{key}: leader must be a configured bot")
         if (not isinstance(squad.members, list) or not squad.members
                 or any(not isinstance(m, str) or m not in bots for m in squad.members)

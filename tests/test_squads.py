@@ -22,7 +22,7 @@ def reply(value):
 class SquadTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bots, squads = registry(DEFAULTS)
-        self.squad = squads["studio"]
+        self.squad = replace(squads["studio"], leader="tasker", members=["creator", "researcher", "coder"])
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.project = Path(tmp.name)
