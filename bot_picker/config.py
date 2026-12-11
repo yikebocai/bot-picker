@@ -15,8 +15,7 @@ class Bot:
     timeout: int = 300
 
 
-def load(path: Path) -> dict[str, Bot]:
-    records = tomllib.loads(path.read_text()).get("bots")
+def parse_bots(records) -> dict[str, Bot]:
     if not isinstance(records, dict) or not records:
         raise ValueError("Define at least one [bots.id] in bots.toml.")
     result = {}
@@ -46,3 +45,50 @@ def load(path: Path) -> dict[str, Bot]:
             raise ValueError(f"Duplicate bot name: {bot.name}")
         result[key] = bot
     return result
+
+
+@dataclass(frozen=True)
+class Squad:
+    name: str
+    leader: str
+    members: list[str]
+    instructions: str = ""
+    max_handoffs: int = 3
+
+
+def registry(path: Path) -> tuple[dict[str, Bot], dict[str, Squad]]:
+    config = tomllib.loads(path.read_text())
+    bots = parse_bots(config.get("bots"))
+    records = config.get("squads", {})
+    if not isinstance(records, dict):
+        raise ValueError("Define squads as [squads.id] tables.")
+    squads = {}
+    names = {bot.name.casefold() for bot in bots.values()}
+    for key, row in records.items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,30}", key) or key in bots:
+            raise ValueError(f"Invalid or duplicate squad ID: {key}")
+        try:
+            squad = Squad(**row)
+        except TypeError as exc:
+            raise ValueError(f"{key}: {exc}") from exc
+        if (not isinstance(squad.name, str) or not squad.name.strip() or len(squad.name) > 64
+                or len(squad.name.splitlines()) != 1 or squad.name != squad.name.strip()
+                or squad.name.casefold() in names):
+            raise ValueError(f"{key}: choose a unique, single-line squad name")
+        if not isinstance(squad.leader, str) or squad.leader not in bots:
+            raise ValueError(f"{key}: leader must be a configured bot")
+        if (not isinstance(squad.members, list) or not squad.members
+                or any(not isinstance(m, str) or m not in bots for m in squad.members)
+                or len(set(squad.members)) != len(squad.members) or squad.leader in squad.members):
+            raise ValueError(f"{key}: list distinct configured worker bots separately from the leader")
+        if not isinstance(squad.instructions, str):
+            raise ValueError(f"{key}: squad instructions must be text")
+        if type(squad.max_handoffs) is not int or not 1 <= squad.max_handoffs <= 12:
+            raise ValueError(f"{key}: max_handoffs must be 1 to 12")
+        names.add(squad.name.casefold())
+        squads[key] = squad
+    return bots, squads
+
+
+def load(path: Path) -> dict[str, Bot]:
+    return registry(path)[0]

@@ -37,7 +37,20 @@ def command(bot: Bot, cwd: Path, prompt: str, temp: Path) -> tuple[list[str], by
             "--sandbox", bot.sandbox, *model, "--json", "-o", str(temp / "final"), "-"], prompt.encode()
 
 
-def answer(provider: str, raw: bytes, temp: Path) -> tuple[str, str | None]:
+def structured_command(args: list[str], provider: str, schema: dict, temp: Path) -> list[str]:
+    if provider == "grok":
+        # Cursor-managed Grok inference rejects --json-schema. Routing needs no tools.
+        system = ("You are a routing controller. Return exactly one JSON object matching "
+                  "this schema. No tools, Markdown or prose. " + json.dumps(schema))
+        return [args[0], "--tools", "", "--system-prompt", system, *args[1:]]
+    if provider == "codex":
+        file = temp / "schema.json"
+        file.write_text(json.dumps(schema))
+        return [*args[:-1], "--output-schema", str(file), args[-1]]
+    return [args[0], "--json-schema", json.dumps(schema), *args[1:]]
+
+
+def answer(provider: str, raw: bytes, temp: Path, *, structured: bool = False) -> tuple[str, str | None]:
     model = None
     if provider == "codex":
         events = [json.loads(line) for line in raw.splitlines() if line.strip()]
@@ -62,6 +75,9 @@ def answer(provider: str, raw: bytes, temp: Path) -> tuple[str, str | None]:
             usage = data.get("modelUsage", {})
             if isinstance(usage, dict) and len(usage) == 1:
                 model = next(iter(usage))
+        if structured:
+            payload = data.get("structured_output") or data.get("structuredOutput") or text
+            text = json.dumps(payload, ensure_ascii=False) if isinstance(payload, dict) else payload
         model = data.get("model") or model
     if not isinstance(text, str) or not text.strip():
         raise ValueError("CLI returned no final answer")
@@ -79,7 +95,8 @@ async def stop_group(process: asyncio.subprocess.Process):
     await process.wait()
 
 
-async def run(key: str, bot: Bot, cwd: Path, task: str, context: str) -> dict:
+async def run(key: str, bot: Bot, cwd: Path, task: str, context: str,
+              *, schema: dict | None = None) -> dict:
     result = {"run_id": str(uuid.uuid4()), "bot": key, "provider": bot.provider,
               "requested_model": bot.model or None}
     try:
@@ -93,6 +110,8 @@ async def run(key: str, bot: Bot, cwd: Path, task: str, context: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="bot-picker-") as directory:
             temp = Path(directory)
             args, stdin = command(bot, cwd, prompt, temp)
+            if schema is not None:
+                args = structured_command(args, bot.provider, schema, temp)
             env = dict(os.environ, BOT_PICKER_CHILD="1")
             process = await asyncio.create_subprocess_exec(
                 *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -115,7 +134,7 @@ async def run(key: str, bot: Bot, cwd: Path, task: str, context: str) -> dict:
                     except ValueError:
                         pass
                 raise ValueError(f"{bot.provider} exited {process.returncode}: {diagnostic}")
-            text, model = answer(bot.provider, stdout, temp)
+            text, model = answer(bot.provider, stdout, temp, structured=schema is not None)
             return dict(result, status="completed", text=text, reported_model=model)
     except TimeoutError:
         return dict(result, status="error", error=f"Timed out after {bot.timeout}s")

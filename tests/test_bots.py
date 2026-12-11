@@ -86,11 +86,12 @@ class BotTests(unittest.TestCase):
         with patch.object(cli, "codex", side_effect=codex):
             cli.sync(self.config, root)
             cli.sync(self.config, root)
-            self.assertCountEqual(additions, self.bots)
+            self.assertCountEqual(additions, [*self.bots, "studio"])
+            initial = len(additions)
             self.config.write_text(original.replace('name = "Coder"', 'name = "Reviewer"') +
                                    '\n[bots.writer]\nname="Writer"\nprovider="codex"\ninstructions="Write."')
             cli.sync(self.config, root)
-            self.assertCountEqual(additions[4:], ["coder", "writer"])
+            self.assertCountEqual(additions[initial:], ["coder", "writer"])
             self.config.write_text(original)
             cli.sync(self.config, root)
             self.assertNotIn("writer", installed)

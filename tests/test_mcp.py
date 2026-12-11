@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import subprocess
@@ -67,3 +68,50 @@ class RoleEndpointTests(unittest.IsolatedAsyncioTestCase):
                                                    input=json.dumps(result["stdin"]), capture_output=True,
                                                    text=True)
                     self.assertEqual(json.loads(writer_result.stdout)["text"], "done")
+
+    async def test_squad_with_writer_hands_entire_run_to_host(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            config = root / "bots.toml"
+            config.write_text(Path(cli.__file__).with_name("defaults.toml").read_text()
+                              .replace('sandbox = "read-only"', 'sandbox = "workspace-write"'))
+            params = StdioServerParameters(command=sys.executable,
+                args=["-I", "-m", "bot_picker.cli", "--config", str(config), "serve", "studio"],
+                cwd=str(root))
+            async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+                await session.initialize()
+                response = await session.call_tool("run_studio", {"task": "review", "cwd": str(root)})
+                result = response.structuredContent
+                self.assertEqual(result["status"], "requires_host_execution")
+                self.assertEqual(result["argv"][-2:], ["run-squad", "studio"])
+                self.assertEqual(result["stdin"]["task"], "review")
+                config.write_text('[bots.lead]\nname="Lead"\nprovider="codex"\ninstructions="Lead."\n'
+                                  '[bots.writer]\nname="Writer"\nprovider="codex"\ninstructions="Write."\n'
+                                  'sandbox="workspace-write"\n[squads.studio]\nname="Studio"\n'
+                                  'leader="lead"\nmembers=["writer"]\n')
+                binary = root / "codex"
+                binary.write_text("#!" + sys.executable + """
+import json, pathlib, sys
+args = sys.argv
+prompt = sys.stdin.read()
+if '--output-schema' in args:
+    assert args[args.index('--sandbox')+1] == 'read-only'
+    brief = json.loads(prompt.split('Context from the current conversation:\\n', 1)[1])
+    choice = ({'action':'finish','text':'delivered'} if brief['reports'] else
+              {'action':'delegate','member':'writer','task':'write'})
+    text = json.dumps(choice)
+else:
+    assert args[args.index('--sandbox')+1] == 'workspace-write'
+    pathlib.Path('delivery.txt').write_text('ok')
+    text = 'done'
+pathlib.Path(args[args.index('-o')+1]).write_text(text)
+print(json.dumps({'type':'turn.completed'}))
+""")
+                binary.chmod(0o755)
+                env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"])
+                proc = await asyncio.create_subprocess_exec(*result["argv"], cwd=result["cwd"],
+                    env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+                stdout, _ = await proc.communicate(json.dumps(result["stdin"]).encode())
+                self.assertEqual(proc.returncode, 0)
+                self.assertEqual(json.loads(stdout)["text"], "delivered")
+                self.assertEqual((root / "delivery.txt").read_text(), "ok")

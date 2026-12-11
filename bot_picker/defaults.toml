@@ -22,3 +22,10 @@ name = "Coder"
 provider = "codex"
 sandbox = "read-only"
 instructions = "独立检查代码，给出可以在当前工作区复核的发现。"
+
+[squads.studio]
+name = "Studio"
+leader = "tasker"
+members = ["creator", "researcher", "coder"]
+instructions = "按任务选择成员。写作交给 Creator，调研交给 Researcher，代码审查交给 Coder。核对交付物后回复用户。"
+max_handoffs = 3

@@ -7,7 +7,8 @@ from urllib.parse import unquote, urlsplit
 from mcp import types
 from mcp.server.fastmcp import Context, FastMCP
 
-from .config import load
+from .config import registry
+from .squad import run_squad
 from .runner import run, workspace
 
 
@@ -30,17 +31,25 @@ async def serve(config: Path, key: str):
                 if uri.scheme == "file" and uri.netloc in ("", "localhost"):
                     roots.append(Path(unquote(uri.path)))
         project = workspace(cwd, roots)
-        bot = load(config).get(key)
-        if not bot:
-            raise ValueError(f"Bot {key} has been removed from the configuration.")
-        if bot.sandbox == "workspace-write":
-            # The host shell enforces the parent session's actual filesystem policy.
-            # A plugin's stdio process may run outside that sandbox.
-            return {"status": "requires_host_execution", "bot": key, "cwd": str(project),
-                    "argv": [sys.executable, "-I", "-m", "bot_picker.cli", "--config",
-                             str(config), "run-write", key],
-                    "stdin": {"task": task, "context": context}}
-        return await run(key, bot, project, task, context)
+        bots, squads = registry(config)
+        squad = squads.get(key)
+        if squad:
+            if all(bots[member].sandbox == "read-only" for member in squad.members):
+                return await run_squad(key, squad, bots, project, task, context)
+            command = "run-squad"
+            identity = {"squad": key}
+        else:
+            bot = bots.get(key)
+            if not bot:
+                raise ValueError(f"{key} has been removed from the configuration.")
+            if bot.sandbox == "read-only":
+                return await run(key, bot, project, task, context)
+            command = "run-write"
+            identity = {"bot": key}
+        # Keep write-capable runs inside the host shell's permission boundary.
+        return {"status": "requires_host_execution", **identity, "cwd": str(project),
+                "argv": [sys.executable, "-I", "-m", "bot_picker.cli", "--config",
+                         str(config), command, key], "stdin": {"task": task, "context": context}}
 
     # Let the SDK unwind active requests and terminate CLI process groups on shutdown.
     loop = asyncio.get_running_loop()
