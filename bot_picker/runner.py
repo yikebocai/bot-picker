@@ -24,7 +24,7 @@ def workspace(directory: str, roots: list[Path]) -> Path:
 def command(bot: Bot, cwd: Path, prompt: str, temp: Path) -> tuple[list[str], bytes]:
     model = ["--model", bot.model] if bot.model else []
     if bot.provider == "agy":
-        return ["agy", "--mode", "plan", "--sandbox", "--disable-slash-commands",
+        return ["agy", "--mode", "plan", "--sandbox",
                 *model, "--output-format", "json", "-p", prompt], b""
     if bot.provider == "grok":
         prompt_file = temp / "prompt"
@@ -39,10 +39,10 @@ def command(bot: Bot, cwd: Path, prompt: str, temp: Path) -> tuple[list[str], by
 
 def structured_command(args: list[str], provider: str, schema: dict, temp: Path) -> list[str]:
     if provider == "grok":
-        # Cursor-managed Grok inference rejects --json-schema. Routing needs no tools.
-        system = ("You are a routing controller. Return exactly one JSON object matching "
-                  "this schema. No tools, Markdown or prose. " + json.dumps(schema))
-        return [args[0], "--tools", "", "--system-prompt", system, *args[1:]]
+        # Cursor-managed inference rejects --json-schema. Research can still use tools.
+        system = "Return exactly one JSON object matching this schema. " + json.dumps(schema)
+        tools = ["--tools", ""] if "action" in schema.get("properties", {}) else []
+        return [args[0], *tools, "--system-prompt", system, *args[1:]]
     if provider == "codex":
         file = temp / "schema.json"
         file.write_text(json.dumps(schema))
@@ -68,6 +68,9 @@ def answer(provider: str, raw: bytes, temp: Path, *, structured: bool = False) -
             if data.get("status") != "SUCCESS":
                 raise ValueError(str(data.get("error") or data.get("status") or "Antigravity failed"))
             text = data.get("response")
+            if not text and not data.get("structured_output") and not data.get("structuredOutput") and data.get("denied_actions"):
+                raise ValueError("Antigravity reported denied actions and returned no final answer. "
+                                 "Narrow the task or supply the source material.")
         else:
             if data.get("is_error") or data.get("subtype") != "success":
                 raise ValueError(str(data.get("result") or "Grok failed"))
@@ -137,6 +140,6 @@ async def run(key: str, bot: Bot, cwd: Path, task: str, context: str,
             text, model = answer(bot.provider, stdout, temp, structured=schema is not None)
             return dict(result, status="completed", text=text, reported_model=model)
     except TimeoutError:
-        return dict(result, status="error", error=f"Timed out after {bot.timeout}s")
+        return dict(result, status="error", error_kind="timeout", error=f"Timed out after {bot.timeout}s")
     except (ValueError, OSError) as exc:
         return dict(result, status="error", error=str(exc))

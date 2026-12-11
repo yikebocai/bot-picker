@@ -68,6 +68,14 @@ Assignments run one at a time. The default budget is three assignments. The lead
 
 A host-led squad hands a write-capable assignment to the current session's shell when that member is selected. An explicit bot leader coordinates in read-only mode. If its roster contains a write-capable member, the entire squad runs through the host shell.
 
+## WeChat article workflow
+
+For a Codex-led squad containing the bot IDs `researcher`, `tasker`, `coder` and `reviewer`, set `workflow = "wechat-article"` and `max_handoffs = 9` in its squad table. Run `bots sync` and reconnect the plugin after changing workflow type.
+
+The plugin dispatches research, a lightweight fact check, drafting, independent review and HTML formatting in order. A revision request returns the draft to Coder and requires a new review. The formatted paragraphs must match the approved text. Codex handles the official draft preview through Computer Use and records its reader URL after checking it. A draft-only request can stop at the approved HTML.
+
+Ask Codex to “show the assignment history” or “resume `<run_id>` and focus research on this one question.” Each run has an ID and a revision. With the same project directory and run ID, Codex can inspect the active stage, read saved outputs or resume the next assignment after a restart. Replaying an old revision does not rerun the worker. The default nine-call budget allows one narrower retry after a research timeout and room for revision. When the budget or per-call time limit precludes an automatic retry, the failed attempt stays available for inspection. Checkpoints include the brief and working drafts and live under `~/.local/state/bot-picker/articles` (or `$XDG_STATE_HOME/bot-picker/articles`). Remove a finished run's directory to delete its local record.
+
 ## How it works
 
 Each bot gets a Codex plugin backed by a local Python MCP server. Codex passes the task, working directory and relevant conversation context to the plugin. The runner checks the directory against the project's MCP roots, using its startup directory when the client doesn't advertise roots. It reads the bot configuration, launches the CLI and returns the run ID, status, model information and final answer.

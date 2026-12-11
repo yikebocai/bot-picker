@@ -54,6 +54,7 @@ class Squad:
     leader: str | None = None
     instructions: str = ""
     max_handoffs: int = 3
+    workflow: str = ""
 
 
 def registry(path: Path) -> tuple[dict[str, Bot], dict[str, Squad]]:
@@ -85,6 +86,13 @@ def registry(path: Path) -> tuple[dict[str, Bot], dict[str, Squad]]:
             raise ValueError(f"{key}: squad instructions must be text")
         if type(squad.max_handoffs) is not int or not 1 <= squad.max_handoffs <= 12:
             raise ValueError(f"{key}: max_handoffs must be 1 to 12")
+        if squad.workflow not in ("", "wechat-article"):
+            raise ValueError(f"{key}: unknown workflow")
+        if squad.workflow == "wechat-article":
+            if (squad.leader is not None or squad.max_handoffs < 5
+                    or not {"researcher", "tasker", "coder", "reviewer"}.issubset(squad.members)):
+                raise ValueError(f"{key}: wechat-article needs a host leader, its four editorial bots "
+                                 "and at least five handoffs")
         names.add(squad.name.casefold())
         squads[key] = squad
     return bots, squads

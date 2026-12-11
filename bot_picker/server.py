@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlsplit
 from mcp import types
 from mcp.server.fastmcp import Context, FastMCP
 
+from .article import ArticleRuns
 from .config import registry
 from .squad import member_roster, run_squad
 from .runner import run, workspace
@@ -53,6 +54,10 @@ async def serve(config: Path, key: str):
     host_runs: dict[str, HostRun] = {}
     suffix = key.replace("-", "_")
 
+    configured = registry(config)[1].get(key)
+    editorial = configured is not None and configured.workflow == "wechat-article"
+    articles = ArticleRuns(config, key)
+
     @server.tool(name=f"run_{suffix}")
     async def delegate(task: str, cwd: str, ctx: Context, context: str = "") -> dict[str, object]:
         """Start the selected bot or squad in the active project. For host_leads,
@@ -61,6 +66,13 @@ async def serve(config: Path, key: str):
         bots, squads = registry(config)
         squad = squads.get(key)
         if squad:
+            if squad.workflow == "wechat-article":
+                if not editorial:
+                    raise ValueError("Sync the changed workflow and reconnect this plugin")
+                return dict(articles.start(project, task, context), instructions=squad.instructions,
+                            next_tool=f"advance_{suffix}")
+            if editorial:
+                raise ValueError("Workflow changed; reconnect this plugin")
             if squad.leader is None:
                 if not task.strip():
                     raise ValueError("Task must contain text.")
@@ -87,7 +99,32 @@ async def serve(config: Path, key: str):
         # Keep write-capable runs inside the host shell's permission boundary.
         return dict(handoff(config, command, key, project, task, context), **identity)
 
-    if key in registry(config)[1]:
+    if editorial:
+        @server.tool(name=f"advance_{suffix}")
+        async def advance(run_id: str, cwd: str, revision: int, ctx: Context,
+                          focus: str = "") -> dict[str, object]:
+            """Run remaining editorial stages to a genuine blocker or approved HTML. Resume a
+            checkpoint with its current revision. A stale revision only returns progress."""
+            project = await project_path(cwd, ctx, startup_directory)
+            bots, squads = registry(config)
+            squad = squads.get(key)
+            if not squad or squad.workflow != "wechat-article":
+                raise ValueError("This editorial workflow has been removed")
+            return await articles.advance(run_id, project, revision, squad, bots, focus, through=True)
+
+        @server.tool(name=f"status_{suffix}")
+        async def status(run_id: str, cwd: str, ctx: Context, details: bool = False) -> dict[str, object]:
+            """Inspect an article run. Set details to retrieve saved member deliverables."""
+            project = await project_path(cwd, ctx, startup_directory)
+            return articles.status(run_id, project, details)
+
+        @server.tool(name=f"record_preview_{suffix}")
+        async def record_preview(run_id: str, cwd: str, url: str, ctx: Context) -> dict[str, object]:
+            """Record the official preview URL after the host opened and checked the draft preview."""
+            project = await project_path(cwd, ctx, startup_directory)
+            return articles.preview(run_id, project, url)
+
+    elif configured is not None:
         @server.tool(name=f"assign_{suffix}")
         async def assign(run_id: str, member: str, task: str, ctx: Context,
                          context: str = "") -> dict[str, object]:
@@ -99,8 +136,8 @@ async def serve(config: Path, key: str):
             project = await project_path(str(state.project), ctx, startup_directory)
             bots, squads = registry(config)
             squad = squads.get(key)
-            if not squad or squad.leader is not None:
-                raise ValueError("This squad is no longer led by the host.")
+            if not squad or squad.leader is not None or squad.workflow:
+                raise ValueError("This squad no longer accepts free-form assignments.")
             if member not in state.members or member not in squad.members:
                 raise ValueError(f"{member!r} is outside this squad's roster.")
             if not task.strip():
