@@ -31,7 +31,7 @@ Open a local project in the Codex desktop app. Type `@Coder`, select the plugin 
 codex plugin list --marketplace righty
 ```
 
-See the [configuration example](#configuration-example) for a complete `bots.toml` and four instruction files.
+See the [configuration example](#configuration-example) for a complete `bots.toml` and five instruction files.
 
 ## Configure a bot
 
@@ -94,6 +94,7 @@ The first `uv run --locked righty sync` creates this layout when the default con
 ├── bots.toml
 └── instructions/
     ├── wechat-article.md
+    ├── wechat-cover.md
     ├── wechat-redig.md
     ├── wechat-publish.md
     └── wechat-style.md
@@ -101,7 +102,7 @@ The first `uv run --locked righty sync` creates this layout when the default con
 
 ### `bots.toml`
 
-Save this TOML together with the four Markdown files below for a standalone configuration. In an existing file, edit the matching tables to avoid duplicate IDs. Each `members` entry refers to a bot ID such as `coder`. The display name `Coder` is what you see in Codex.
+Save this TOML together with the five Markdown files below for a standalone configuration. In an existing file, edit the matching tables to avoid duplicate IDs. Each `members` entry refers to a bot ID such as `coder`. The display name `Coder` is what you see in Codex.
 
 ```toml
 [bots.researcher]
@@ -142,14 +143,15 @@ members = ["researcher", "tasker", "creator", "reviewer", "coder"]
 max_handoffs = 9
 instructions = """
 @include instructions/wechat-article.md
+@include instructions/wechat-cover.md
 @include instructions/wechat-redig.md
 @include instructions/wechat-publish.md
 @include instructions/wechat-style.md
 """
 
 [squads.wechat-article.required_files]
-wechat = ["article.html"]
-redig = ["my-website/articles/*/index.html", "redig-entry.html"]
+wechat = ["article.html", "cover.png"]
+redig = ["articles/*/index.html", "redig-entry.html"]
 
 [publishing.wechat-article]
 wechat = "https://mp.weixin.qq.com/s/"
@@ -169,7 +171,17 @@ Codex reads the full squad brief. A heading such as `## @coder` also sends that 
 Ask Researcher to gather sources and Tasker to check the key claims.
 Creator drafts the article. Reviewer flags required changes or approves the draft.
 After review, ask Coder for article.html first, then the Redig page and index entry.
-Submit the draft, both previews, the entry and any assets for human review. Stop here.
+Submit the draft, the WeChat cover, both previews, the entry and any assets for human review. Stop here.
+```
+
+#### [`instructions/wechat-cover.md`](righty/instructions/wechat-cover.md)
+
+```markdown
+## WeChat cover
+For WeChat, the Codex leader uses built-in image generation to create one cover
+from the reviewed article. Center the subject for landscape and square crops.
+Save cover.png beside article.html and submit both for review. Review replacements
+as a new version. Skip the cover for website-only requests.
 ```
 
 #### [`instructions/wechat-redig.md`](righty/instructions/wechat-redig.md)
@@ -186,11 +198,13 @@ Omit WeChat controls and inline styles. Do not commit or push.
 
 ```markdown
 ## Publication by the Codex leader
-Wait for explicit permission for this version and channel. Reserve the channel first.
-For WeChat, verify the account and publish the approved article using Computer Use.
-For Redig, merge the reviewed entry into articles/index.html. Commit only this article,
-its assets and its index change. Push the website's main branch and verify deployment.
-Record the verified URL for each channel. Check uncertain outcomes before retrying.
+For WeChat, use Codex Computer Use in the default browser. Verify the account,
+set the requested author and paste the rendered rich text copied from article.html.
+Upload the reviewed cover.png separately and check the crops. Save the draft,
+verify its cover and return the reader preview link. Stop before publication.
+For an approved Redig release, reserve only redig. Merge the entry into articles/index.html,
+update sitemap.xml and commit only this article's changes. Push main to trigger Vercel.
+Verify the live article and record its URL. Check uncertain outcomes before retrying.
 ```
 
 #### [`instructions/wechat-style.md`](righty/instructions/wechat-style.md)
@@ -211,9 +225,11 @@ Sync preserves existing configurations. To upgrade, copy any missing files from 
 
 ## Review and publication
 
-Start from a workspace containing the drafts and `my-website`. Coder creates the WeChat preview in `article.html`, then builds `my-website/articles/<slug>/index.html` and a separate `redig-entry.html` in the draft folder. Review both previews together. The optional `required_files` table lists relative path patterns per channel. Each pattern must match at least one reviewed project file at authorization and again before publication. For older WeChat-only drafts, add the site preview and submit a new version before publishing to Redig.
+Start from a workspace containing the drafts and `my-website`, or open `my-website` directly and keep drafts under `drafts/`. Coder creates the WeChat preview in `article.html`, then builds `my-website/articles/<slug>/index.html` and a separate `redig-entry.html` in the draft folder. The Codex leader uses built-in image generation to create one WeChat cover, `cover.png`. Review it alongside both previews. Replacing only the cover reuses the article. Website-only releases do not require a WeChat cover. The optional `required_files` table lists relative path patterns per channel. Each pattern must match at least one reviewed project file at authorization and again before publication. For older WeChat-only drafts, add the site preview and submit a new version before publishing to Redig.
 
-Once the user explicitly requests publication of the reviewed version to redig.ai, Codex merges the approved entry into the site index, commits only that article, its assets and the index change, pushes the website's `main` branch and verifies deployment and the live article. Approval alone or WeChat-only publication leaves the site unpublished.
+For a WeChat preview, specify the author in your local `instructions/wechat-publish.md` or your request. Codex uses Computer Use in the default browser to paste the formatted article, upload the cover separately, save a draft and return a verified preview link when available. Public WeChat publication requires a separate explicit request.
+
+For a WeChat preview plus an authorized redig.ai release, only `redig` receives publication authorization. Codex updates the article index and sitemap, commits only the article's changes and pushes the website's `main` branch. Vercel deploys automatically. Codex checks the live article and reports both outcomes separately.
 
 1. Ask `@WeChat-Article` for a draft. After editorial review and formatting, Codex calls `submit_review_wechat_article` with project files. This saves versioned snapshots and SHA-256 checksums and stops at `awaiting_review`. The default preview is local.
 2. Give feedback in the same conversation, or mention the squad with the article title and version in the same project. Codex uses `recent_wechat_article` and `status_wechat_article` to resume. Each revision reopens the handoff budget. Layout changes go to Coder. Content changes go through writing, review and formatting. A new version needs new approval.

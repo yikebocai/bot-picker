@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from righty.config import registry
+from righty.delivery import verify_required_files
 from righty.runner import answer, command, structured_command
 from righty.squad import squad_member
 
@@ -56,6 +57,36 @@ class SquadTests(unittest.TestCase):
         for key in article.members:
             if key != "coder":
                 self.assertIs(squad_member(article, key, bots[key]), bots[key])
+
+    def test_wechat_cover_is_a_leader_task_and_required_for_wechat(self):
+        bots, squads = registry(DEFAULTS)
+        article = squads["wechat-article"]
+        self.assertIn("内置图像生成工具", article.instructions)
+        for key in article.members:
+            self.assertNotIn("内置图像生成工具", squad_member(article, key, bots[key]).instructions)
+        state = {"project": str(self.project)}
+        body = {"path": str(self.project / "draft/article.html")}
+        cover = {"path": str(self.project / "draft/cover.png")}
+        for single in (body, cover):
+            with self.assertRaisesRegex(ValueError, "missing reviewed file"):
+                verify_required_files(state, {"files": [single]}, article, ["wechat"])
+        verify_required_files(state, {"files": [body, cover]}, article, ["wechat"])
+
+    def test_redig_review_from_site_or_parent_workspace(self):
+        article = registry(DEFAULTS)[1]["wechat-article"]
+        site = self.project / "my-website"
+        page = site / "articles/example/index.html"
+        entry = site / "drafts/example/redig-entry.html"
+        for root in (self.project, site):
+            with self.subTest(root=root):
+                state = {"project": str(root)}
+                version = {"files": [{"path": str(page)}, {"path": str(entry)}]}
+                verify_required_files(state, version, article, ["redig"])
+                with self.assertRaises(ValueError):
+                    verify_required_files(state, version, article, ["wechat"])
+                version["files"].pop()
+                with self.assertRaises(ValueError):
+                    verify_required_files(state, version, article, ["redig"])
 
     def test_config_compatibility_and_roster_validation(self):
         config = self.project / "bots.toml"

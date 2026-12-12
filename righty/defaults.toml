@@ -68,14 +68,15 @@ members = ["researcher", "tasker", "creator", "reviewer", "coder"]
 max_handoffs = 9
 instructions = """
 @include instructions/wechat-article.md
+@include instructions/wechat-cover.md
 @include instructions/wechat-redig.md
 @include instructions/wechat-publish.md
 @include instructions/wechat-style.md
 """
 
 [squads.wechat-article.required_files]
-wechat = ["article.html"]
-redig = ["my-website/articles/*/index.html", "redig-entry.html"]
+wechat = ["article.html", "cover.png"]
+redig = ["articles/*/index.html", "redig-entry.html"]
 
 [publishing.wechat-article]
 wechat = "https://mp.weixin.qq.com/s/"

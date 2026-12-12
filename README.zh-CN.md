@@ -31,7 +31,7 @@ uv run --locked righty sync
 codex plugin list --marketplace righty
 ```
 
-参见[配置示例](#配置示例)，查看一份完整的 `bots.toml` 和四个指令文件的写法。
+参见[配置示例](#配置示例)，查看一份完整的 `bots.toml` 和五个指令文件的写法。
 
 ## 配置角色
 
@@ -96,6 +96,7 @@ max_handoffs = 3
 ├── bots.toml
 └── instructions/
     ├── wechat-article.md
+    ├── wechat-cover.md
     ├── wechat-redig.md
     ├── wechat-publish.md
     └── wechat-style.md
@@ -103,7 +104,7 @@ max_handoffs = 3
 
 ### `bots.toml`
 
-将下面的 TOML 与后面的四份 Markdown 文件按上图保存，即可组成一套独立配置。已有配置请修改对应的表，避免重复定义同一个 ID。`members` 中填写 `coder` 这样的 Bot ID，`name` 则是 Codex 中显示的名称，例如 `Coder`。
+将下面的 TOML 与后面的五份 Markdown 文件按上图保存，即可组成一套独立配置。已有配置请修改对应的表，避免重复定义同一个 ID。`members` 中填写 `coder` 这样的 Bot ID，`name` 则是 Codex 中显示的名称，例如 `Coder`。
 
 ```toml
 [bots.researcher]
@@ -144,14 +145,15 @@ members = ["researcher", "tasker", "creator", "reviewer", "coder"]
 max_handoffs = 9
 instructions = """
 @include instructions/wechat-article.md
+@include instructions/wechat-cover.md
 @include instructions/wechat-redig.md
 @include instructions/wechat-publish.md
 @include instructions/wechat-style.md
 """
 
 [squads.wechat-article.required_files]
-wechat = ["article.html"]
-redig = ["my-website/articles/*/index.html", "redig-entry.html"]
+wechat = ["article.html", "cover.png"]
+redig = ["articles/*/index.html", "redig-entry.html"]
 
 [publishing.wechat-article]
 wechat = "https://mp.weixin.qq.com/s/"
@@ -160,7 +162,7 @@ redig = "https://redig.ai/articles/"
 
 ### `instructions/` 下的文件
 
-以下四个示例分别保存到对应文件中。点击文件名可查看内置完整版。Bot 和小队都可以混用内联文字与本地 `.md`、`.txt` 文件。每个 `@include` 单独占一行，按出现顺序加载。相对路径从 `bots.toml` 所在目录算起，也支持绝对路径和 `~/`。
+以下五个示例分别保存到对应文件中。点击文件名可查看内置完整版。Bot 和小队都可以混用内联文字与本地 `.md`、`.txt` 文件。每个 `@include` 单独占一行，按出现顺序加载。相对路径从 `bots.toml` 所在目录算起，也支持绝对路径和 `~/`。
 
 Codex 队长读取小队的全部指令。用 `## @coder` 标记的段落还会在本小队分派任务时直接交给 Coder，范围到下一个二级标题或合并后的指令末尾为止。
 
@@ -171,7 +173,16 @@ Codex 队长读取小队的全部指令。用 `## @coder` 标记的段落还会�
 Researcher 收集来源，Tasker 交叉核查关键事实。
 Creator 撰写初稿，Reviewer 明确给出通过结论或必须修改的内容。
 审校通过后，先让 Coder 生成微信版 article.html，再制作 Redig 页面和目录条目。
-将文稿、两份预览、目录条目和相关资源一起提交人工审核，等待用户反馈。
+将文稿、微信封面、两份预览、目录条目和相关资源一起提交人工审核，等待用户反馈。
+```
+
+#### [`instructions/wechat-cover.md`](righty/instructions/wechat-cover.md)
+
+```markdown
+## 微信公众号封面
+交付微信版时，Codex 主编根据审定稿用内置图像生成工具创作一张横版封面。
+将主体放在中央，兼顾宽幅和方形裁切。保存为稿件目录下的 cover.png。
+封面与 article.html 一起送审，换图后重新送审。只做网站时跳过。
 ```
 
 #### [`instructions/wechat-redig.md`](righty/instructions/wechat-redig.md)
@@ -188,11 +199,13 @@ Creator 撰写初稿，Reviewer 明确给出通过结论或必须修改的内容
 
 ```markdown
 ## Codex 队长负责发布
-收到用户对具体版本和渠道的明确发布授权后，先登记该渠道的发布操作。
-微信公众号用 Computer Use 核对账号并发表已审稿。
-Redig 将审定条目合入 articles/index.html，只提交本篇页面、资源及目录变更。
-推送网站仓库的 main 分支，核验部署和线上页面。
-分别记录各渠道的正式链接。结果不明时先核实，避免重复发布。
+微信端由 Codex 用内置 Computer Use 操作默认浏览器。核对账号，填写指定作者。
+从 article.html 复制富文本并粘贴到编辑器，单独上传同一版 cover.png 并核对裁切。
+保存草稿，确认封面已保留，返回核验过的读者预览链接。
+微信预览不正式发表。用户授权网站发布时，仅为 redig 登记发布操作。
+将审定条目合入 articles/index.html，更新 sitemap.xml，只提交本篇变更。
+推送网站仓库的 main 分支触发 Vercel 自动部署，核验线上文章后记录正式链接。
+结果不明时先核实，避免重复发布。
 ```
 
 #### [`instructions/wechat-style.md`](righty/instructions/wechat-style.md)
@@ -213,9 +226,11 @@ Redig 将审定条目合入 articles/index.html，只提交本篇页面、资源
 
 ## 人工审核与发布
 
-在包含稿件和 `my-website` 的共同工作区启动。默认先生成微信版 `article.html`，再生成网站版 `my-website/articles/<slug>/index.html`。网站目录条目 `redig-entry.html` 先保存在稿件目录。两个预览一起交给用户审核。可选的 `required_files` 按渠道指定要纳入审核的文件，每个相对路径模式都要匹配至少一个项目内的送审文件。授权与开始发布时都会检查。仅有微信稿的旧版本需要补做网站版并送审后才能发布到网站。
+可以从包含稿件和 `my-website` 的共同工作区启动，也可以直接打开 `my-website` 并将稿件放入 `drafts/`。默认先生成微信版 `article.html`，再生成网站版 `my-website/articles/<slug>/index.html`。网站目录条目 `redig-entry.html` 先保存在稿件目录。Codex 主编用内置图像生成工具制作一张微信封面 `cover.png`，与两份预览一起交给用户审核。仅换封面时复用正文，单独发布网站时无需微信封面。可选的 `required_files` 按渠道指定要纳入审核的文件，每个相对路径模式都要匹配至少一个项目内的送审文件。授权与开始发布时都会检查。仅有微信稿的旧版本需要补做网站版并送审后才能发布到网站。
 
-用户明确确认该版本发布到 redig.ai 后，Codex 将审定条目合入网站目录，只提交本篇页面、配图和目录变更，推送网站仓库的 `main`，核验部署和线上文章。仅确认审核或只发微信时不推送。
+可在本机 `instructions/wechat-publish.md` 或本次请求中指定公众号作者。用户要微信预览时，Codex 用内置 Computer Use 操作默认浏览器，粘贴富文本、单独上传封面、保存草稿并返回核验过的官方预览链接。若平台无法提供链接，说明具体原因。正式发表需要另行明确授权。
+
+微信预览和 redig.ai 正式发布同时进行时，只给 `redig` 正式发布授权。Codex 更新文章目录和站点地图，只提交本篇变更，推送网站仓库的 `main` 分支。Vercel 自动部署后，Codex 核对线上文章，分开报告两个渠道的结果。
 
 1. 点名 `@WeChat-Article` 创作。审校和排版完成后，主编通过 `submit_review_wechat_article` 登记项目内的交付文件，保存版本快照和 SHA-256，停在 `awaiting_review`。默认交付本地预览。
 2. 在原对话提意见，或在同一项目点名小队并给出文章标题和版本。主编通过 `recent_wechat_article` 和 `status_wechat_article` 恢复原任务。每轮人工修改都有独立分派额度。调整排版只调用 Coder，内容修改重新经过创作、审校和排版。新版本需要重新人审。
