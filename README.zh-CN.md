@@ -33,14 +33,6 @@ codex plugin list --marketplace righty
 
 参见[配置示例](#配置示例)，查看一份完整的 `bots.toml` 和四个指令文件的写法。
 
-### 从 Bot Picker 升级
-
-在更名后的仓库内运行 `uv sync --locked` 和 `uv run --locked righty sync`。原有的 `bots` 命令仍可使用，`bots.toml`、角色 ID 和小队名称保持不变。
-
-首次同步时，若旧配置或运行记录目录存在，且对应的 Righty 目录尚未建立，Righty 会创建指向旧目录的符号链接，继续使用原有的自定义指令、审核快照和运行 ID。请保留旧目录。已有的 Righty 目录优先。使用自定义配置时，通过 `--config` 指定原文件。
-
-用 `codex plugin list --marketplace righty` 核对角色。为避免重复显示，逐个执行 `codex plugin remove <id>@bot-picker` 卸载同名旧插件，再执行 `codex plugin marketplace remove bot-picker` 并重新连接 Codex。
-
 ## 配置角色
 
 在 `[bots.<id>].instructions` 中写明角色的通用职责、工作方法和交付标准。单独点名和小队分派都会把这段指令传给成员的 CLI。业务流程、交接条件和验收要求写在 `[squads.<id>].instructions` 中，由 Codex 队长读取，分派时把相关要求和材料传给成员。例如，Reviewer 负责独立核实依据。WeChat-Article 则要求主编提供稿件和来源，让 Reviewer 在排版前明确给出审校结论。

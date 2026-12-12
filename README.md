@@ -33,14 +33,6 @@ codex plugin list --marketplace righty
 
 See the [configuration example](#configuration-example) for a complete `bots.toml` and four instruction files.
 
-### Upgrading from Bot Picker
-
-Run `uv sync --locked` and `uv run --locked righty sync` in the renamed checkout. The `bots` command remains an alias for `righty`. Keep your `bots.toml`, bot IDs and squad names.
-
-On first sync, if an old configuration or state directory exists and its Righty counterpart is missing, Righty links the new path to the original directory. This keeps custom instructions, review snapshots and run IDs usable. Keep the original directories in place. Existing Righty directories take precedence. For a custom configuration, pass the original file with `--config`.
-
-Verify your roles with `codex plugin list --marketplace righty`. To avoid duplicate mentions, remove the old copies with `codex plugin remove <id>@bot-picker` for each installed role, then run `codex plugin marketplace remove bot-picker` and reconnect Codex.
-
 ## Configure a bot
 
 Use `[bots.<id>].instructions` for general responsibilities, methods and output standards. The CLI receives these instructions on direct mentions and squad assignments. Put workflow steps, handoffs and acceptance criteria in `[squads.<id>].instructions`. Codex reads them as the leader and includes relevant requirements and materials in each assignment. For example, Reviewer checks evidence independently. WeChat-Article tells Codex to provide the draft and sources and request an explicit review decision before formatting.

@@ -14,7 +14,6 @@ Repository = "https://github.com/yikebocai/righty"
 
 [project.scripts]
 righty = "righty.cli:main"
-bots = "righty.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["righty"]

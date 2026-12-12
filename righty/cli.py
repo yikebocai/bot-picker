@@ -35,17 +35,6 @@ def seed_instructions(config: Path):
             pass
 
 
-def link_previous_install(home: Path):
-    """Keep the original absolute paths used by existing runs and review snapshots."""
-    old, new = home / "bot-picker", home / "righty"
-    if old.is_dir() and not new.exists():
-        try:
-            new.symlink_to(old.name, target_is_directory=True)
-        except FileExistsError:
-            if not new.is_dir():
-                raise
-
-
 def codex(*args: str):
     return json.loads(subprocess.check_output(["codex", "plugin", *args, "--json"], text=True))
 
@@ -165,8 +154,7 @@ async def host_execution(coroutine):
 
 def main():
     parser = argparse.ArgumentParser(description="Righty - Get the right agent for the job.")
-    config_home = Path.home() / ".config"
-    default_config = config_home / "righty/bots.toml"
+    default_config = Path.home() / ".config/righty/bots.toml"
     parser.add_argument("--config", type=Path, default=default_config)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sync", help="Create the default config if needed and install role plugins")
@@ -178,10 +166,6 @@ def main():
     write_cmd.add_argument("key")
     args = parser.parse_args()
     try:
-        if args.command == "sync":
-            if args.config.expanduser() == default_config and (config_home / "bot-picker/bots.toml").is_file():
-                link_previous_install(config_home)
-            link_previous_install(Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")))
         config = args.config.expanduser().resolve()
         if args.command == "status":
             from .progress import worker_status

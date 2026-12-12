@@ -140,31 +140,6 @@ class BotTests(unittest.TestCase):
             cli.sync(self.config, root)
             self.assertNotIn("writer", installed)
 
-    def test_upgrade_keeps_config_and_state_paths(self):
-        old_config = self.root / ".config/bot-picker/bots.toml"
-        old_config.parent.mkdir(parents=True)
-        old_config.write_text("original")
-        state_home = self.root / "state"
-        old_run = state_home / "bot-picker/runs/example/state.json"
-        old_run.parent.mkdir(parents=True)
-        old_run.write_text("saved")
-        with patch.object(Path, "home", return_value=self.root), patch.dict(
-            os.environ, XDG_STATE_HOME=str(state_home), XDG_DATA_HOME=str(self.root / "data")
-        ), patch.object(cli, "sync") as sync:
-            for command in ("righty", "bots"):
-                with patch.object(sys, "argv", [command, "sync"]):
-                    cli.main()
-                sync.assert_called_with(old_config, self.root / "data/righty")
-        self.assertEqual((self.root / ".config/righty/bots.toml").read_text(), "original")
-        self.assertEqual((state_home / "righty/runs/example/state.json").resolve(), old_run)
-
-    def test_upgrade_respects_existing_righty_directory(self):
-        (self.root / "bot-picker").mkdir()
-        current = self.root / "righty"
-        current.mkdir()
-        cli.link_previous_install(self.root)
-        self.assertFalse(current.is_symlink())
-
     def test_results_and_errors(self):
         self.assertEqual(answer("agy", b'{"status":"SUCCESS","response":"ok"}', self.root)[0], "ok")
         self.assertEqual(answer("grok", b'{"subtype":"success","result":"ok","modelUsage":{"m":{}}}',
