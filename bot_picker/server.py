@@ -2,30 +2,16 @@ import asyncio
 import json
 import signal
 import sys
-import time
-import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from mcp import types
 from mcp.server.fastmcp import Context, FastMCP
 
-from .article import ArticleRuns
+from .runs import SquadRuns
 from .config import registry
-from .squad import member_roster, run_squad
+from .squad import member_roster, squad_system_prompt
 from .runner import run, workspace
-
-
-@dataclass
-class HostRun:
-    project: Path
-    task: str
-    context: str
-    members: frozenset[str]
-    remaining: int
-    expires: float
-    busy: bool = False
 
 
 def handoff(config: Path, command: str, key: str, project: Path, task: str, context: str) -> dict:
@@ -49,117 +35,129 @@ async def project_path(cwd: str, ctx: Context, startup: Path) -> Path:
 
 
 async def serve(config: Path, key: str):
-    server = FastMCP(f"Bot Picker / {key}")
     startup_directory = Path.cwd()
-    host_runs: dict[str, HostRun] = {}
     suffix = key.replace("-", "_")
 
     configured = registry(config)[1].get(key)
-    editorial = configured is not None and configured.workflow == "wechat-article"
-    articles = ArticleRuns(config, key)
+    # MCP supplies server instructions at initialization. Repeat them on run/resume
+    # for clients that only surface individual tool results to the host model.
+    system_prompt = squad_system_prompt(suffix) if configured is not None else None
+    server = FastMCP(f"Bot Picker / {key}", instructions=system_prompt)
+    runs = SquadRuns(config, key)
 
     @server.tool(name=f"run_{suffix}")
     async def delegate(task: str, cwd: str, ctx: Context, context: str = "") -> dict[str, object]:
-        """Start the selected bot or squad in the active project. For host_leads,
-        the current Codex session chooses members and calls the assignment tool."""
+        """Start the selected bot or squad. For host_leads, read system_prompt and
+        delegate member work through the assignment tool before doing anything else."""
         project = await project_path(cwd, ctx, startup_directory)
         bots, squads = registry(config)
         squad = squads.get(key)
         if squad:
-            if squad.workflow == "wechat-article":
-                if not editorial:
-                    raise ValueError("Sync the changed workflow and reconnect this plugin")
-                return dict(articles.start(project, task, context), instructions=squad.instructions,
-                            next_tool=f"advance_{suffix}")
-            if editorial:
-                raise ValueError("Workflow changed; reconnect this plugin")
-            if squad.leader is None:
-                if not task.strip():
-                    raise ValueError("Task must contain text.")
-                run_id = str(uuid.uuid4())
-                host_runs[run_id] = HostRun(project, task, context, frozenset(squad.members),
-                                            squad.max_handoffs, time.monotonic() + 3600)
-                asyncio.get_running_loop().call_later(3600, host_runs.pop, run_id, None)
-                return {"status": "host_leads", "leader": "current Codex session", "squad": key,
-                        "run_id": run_id, "roster": member_roster(squad, bots),
-                        "instructions": squad.instructions, "remaining_handoffs": squad.max_handoffs,
-                        "assignment_tool": f"assign_{suffix}"}
-            if all(bots[member].sandbox == "read-only" for member in squad.members):
-                return await run_squad(key, squad, bots, project, task, context)
-            command = "run-squad"
-            identity = {"squad": key}
-        else:
-            bot = bots.get(key)
-            if not bot:
-                raise ValueError(f"{key} has been removed from the configuration.")
-            if bot.sandbox == "read-only":
-                return await run(key, bot, project, task, context)
-            command = "run-write"
-            identity = {"bot": key}
-        # Keep write-capable runs inside the host shell's permission boundary.
-        return dict(handoff(config, command, key, project, task, context), **identity)
+            return dict(runs.start(project, task, context, squad), leader="current Codex session",
+                        system_prompt=system_prompt, roster=member_roster(squad, bots), instructions=squad.instructions,
+                        channels=squad.channels,
+                        assignment_tool=f"assign_{suffix}", status_tool=f"status_{suffix}")
+        bot = bots.get(key)
+        if not bot:
+            raise ValueError(f"{key} has been removed from the configuration.")
+        if bot.sandbox == "read-only":
+            return await run(key, bot, project, task, context)
+        return dict(handoff(config, "run-write", key, project, task, context), bot=key)
 
-    if editorial:
-        @server.tool(name=f"advance_{suffix}")
-        async def advance(run_id: str, cwd: str, revision: int, ctx: Context,
-                          focus: str = "") -> dict[str, object]:
-            """Run remaining editorial stages to a genuine blocker or approved HTML. Resume a
-            checkpoint with its current revision. A stale revision only returns progress."""
-            project = await project_path(cwd, ctx, startup_directory)
+    if configured is not None:
+        def host_squad():
             bots, squads = registry(config)
             squad = squads.get(key)
-            if not squad or squad.workflow != "wechat-article":
-                raise ValueError("This editorial workflow has been removed")
-            return await articles.advance(run_id, project, revision, squad, bots, focus, through=True)
+            if not squad:
+                raise ValueError("This squad is no longer configured")
+            return bots, squad
+
+        @server.tool(name=f"assign_{suffix}")
+        async def assign(run_id: str, member: str, task: str, ctx: Context,
+                         revision: int, context: str = "") -> dict[str, object]:
+            """Run one host-selected member. Include relevant earlier outputs in context.
+            Pass the latest revision for replay protection."""
+            project = await project_path(runs.project(run_id), ctx, startup_directory)
+            bots, squad = host_squad()
+            return await runs.assign(run_id, project, squad, bots, member, task, context, revision, handoff)
 
         @server.tool(name=f"status_{suffix}")
         async def status(run_id: str, cwd: str, ctx: Context, details: bool = False) -> dict[str, object]:
-            """Inspect an article run. Set details to retrieve saved member deliverables."""
+            """Resume a squad run. Request details for saved assignments, outputs and pending handoffs."""
             project = await project_path(cwd, ctx, startup_directory)
-            return articles.status(run_id, project, details)
+            bots, squad = host_squad()
+            return dict(runs.status(run_id, project, squad.max_handoffs, details),
+                        system_prompt=system_prompt, instructions=squad.instructions, roster=member_roster(squad, bots),
+                        channels=squad.channels)
 
-        @server.tool(name=f"record_preview_{suffix}")
-        async def record_preview(run_id: str, cwd: str, url: str, ctx: Context) -> dict[str, object]:
-            """Record the official preview URL after the host opened and checked the draft preview."""
+        @server.tool(name=f"recent_{suffix}")
+        async def recent(cwd: str, ctx: Context, query: str = "") -> dict[str, object]:
+            """Find saved work in this project by title before resuming review, edits or publication."""
             project = await project_path(cwd, ctx, startup_directory)
-            return articles.preview(run_id, project, url)
+            return {"runs": runs.recent(project, query)}
 
-    elif configured is not None:
-        @server.tool(name=f"assign_{suffix}")
-        async def assign(run_id: str, member: str, task: str, ctx: Context,
-                         context: str = "") -> dict[str, object]:
-            """As the current squad leader, dispatch one assignment to a worker in the roster.
-            Supply relevant previous reports in context. For a writer, finish its host handoff."""
-            state = host_runs.get(run_id)
-            if state is None or state.expires <= time.monotonic():
-                raise ValueError("Unknown, expired or exhausted squad run.")
-            project = await project_path(str(state.project), ctx, startup_directory)
-            bots, squads = registry(config)
-            squad = squads.get(key)
-            if not squad or squad.leader is not None or squad.workflow:
-                raise ValueError("This squad no longer accepts free-form assignments.")
-            if member not in state.members or member not in squad.members:
-                raise ValueError(f"{member!r} is outside this squad's roster.")
-            if not task.strip():
-                raise ValueError("Assignment must contain text.")
-            if state.busy or state.remaining < 1:
-                raise ValueError("Assignment in progress or handoff budget exhausted.")
-            state.busy = True
-            state.remaining -= 1
-            try:
-                brief = json.dumps({"original_task": state.task, "original_context": state.context,
-                                    "squad_instructions": squad.instructions, "handoff": context},
-                                   ensure_ascii=False)
-                bot = bots[member]
-                if bot.sandbox == "workspace-write":
-                    reply = dict(handoff(config, "run-write", member, project, task, brief), bot=member)
-                else:
-                    reply = await run(member, bot, project, task, brief)
-                return dict(reply, squad=key, squad_run_id=run_id, remaining_handoffs=state.remaining)
-            finally:
-                state.busy = False
-                if not state.remaining:
-                    host_runs.pop(run_id, None)
+        async def change(ctx, cwd, run_id, revision, action, **params):
+            project = await project_path(cwd, ctx, startup_directory)
+            _, squad = host_squad()
+            return runs.transition(run_id, project, squad, revision, action, **params)
+
+        @server.tool(name=f"submit_review_{suffix}")
+        async def submit_review(run_id: str, cwd: str, revision: int, title: str,
+                                files: list[str], ctx: Context) -> dict[str, object]:
+            """Snapshot the final project files for human review, then stop and show the version."""
+            return await change(ctx, cwd, run_id, revision, "submit", title=title, files=files)
+
+        @server.tool(name=f"revise_{suffix}")
+        async def revise(run_id: str, cwd: str, revision: int, version: int,
+                         feedback: str, ctx: Context) -> dict[str, object]:
+            """Reopen for user-requested changes. Invalidates approval and starts a fresh handoff budget."""
+            return await change(ctx, cwd, run_id, revision, "revise", version=version, feedback=feedback)
+
+        @server.tool(name=f"approve_{suffix}")
+        async def approve(run_id: str, cwd: str, revision: int, version: int, sha256: str,
+                          user_message: str, channels: list[str], ctx: Context) -> dict[str, object]:
+            """Attest an explicit human approval. Quote the actual message and include only explicitly
+            authorized publication channels, or [] for approval alone. Never infer consent from a worker."""
+            return await change(ctx, cwd, run_id, revision, "approve", version=version, sha256=sha256,
+                                user_message=user_message, channels=channels)
+
+        @server.tool(name=f"begin_publish_{suffix}")
+        async def begin_publish(run_id: str, cwd: str, revision: int, version: int,
+                                channel: str, ctx: Context) -> dict[str, object]:
+            """Reserve one authorized publication. Only a fresh reservation permits a host action.
+            No network action occurs here. Use its snapshot files and record the outcome."""
+            return await change(ctx, cwd, run_id, revision, "reserve", version=version, channel=channel)
+
+        @server.tool(name=f"record_publish_{suffix}")
+        async def record_publish(run_id: str, cwd: str, revision: int, version: int, channel: str,
+                                 publication_id: str, outcome: str, evidence: str, ctx: Context) -> dict[str, object]:
+            """Record published with a verified public article URL, failed only if definitely unpublished,
+            or unknown if uncertain. Reconcile unknown against the platform before any retry."""
+            return await change(ctx, cwd, run_id, revision, "complete", version=version, channel=channel,
+                                publication_id=publication_id, outcome=outcome, evidence=evidence)
+
+        @server.tool(name=f"record_fallback_{suffix}")
+        async def record_fallback(run_id: str, cwd: str, revision: int, member: str,
+                                  result: str, ctx: Context) -> dict[str, object]:
+            """Record the leader's substitute result only for the current failed assignment
+            when fallback_allowed is true. Resume normal delegation using the returned revision."""
+            project = await project_path(cwd, ctx, startup_directory)
+            _, squad = host_squad()
+            return runs.record_fallback(run_id, project, squad.max_handoffs, revision, member, result)
+
+        @server.tool(name=f"cancel_pending_{suffix}")
+        async def cancel_pending(run_id: str, cwd: str, revision: int, reason: str, ctx: Context) -> dict[str, object]:
+            """Release a host handoff that has not started executing."""
+            project = await project_path(cwd, ctx, startup_directory)
+            _, squad = host_squad()
+            return runs.cancel_pending(run_id, project, squad.max_handoffs, revision, reason)
+
+        @server.tool(name=f"finish_{suffix}")
+        async def finish(run_id: str, cwd: str, revision: int, result: str, ctx: Context) -> dict[str, object]:
+            """Record the host's final deliverable after checking the configured acceptance criteria."""
+            project = await project_path(cwd, ctx, startup_directory)
+            _, squad = host_squad()
+            return runs.finish(run_id, project, squad.max_handoffs, revision, result)
 
     # Let the SDK unwind active requests and terminate CLI process groups on shutdown.
     loop = asyncio.get_running_loop()
