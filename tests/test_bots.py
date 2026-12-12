@@ -8,9 +8,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from bot_picker import cli
-from bot_picker.config import Bot, load
-from bot_picker.runner import answer, command, run, workspace
+from righty import cli
+from righty.config import Bot, load
+from righty.runner import answer, command, run, workspace
 
 
 DEFAULTS = Path(cli.__file__).with_name("defaults.toml")
@@ -107,7 +107,7 @@ class BotTests(unittest.TestCase):
             if args == ("marketplace", "list"):
                 return {"marketplaces": markets}
             if args[:2] == ("marketplace", "add"):
-                markets.append({"name": "bot-picker", "root": str(root)})
+                markets.append({"name": "righty", "root": str(root)})
             elif args[0] == "list":
                 return {"installed": list(installed.values())}
             elif args[0] == "add":
@@ -115,7 +115,7 @@ class BotTests(unittest.TestCase):
                 manifest = json.loads((root/"plugins"/key/".codex-plugin/plugin.json").read_text())
                 additions.append(key)
                 installed[key] = dict(name=key, version=manifest["version"], enabled=True,
-                                      marketplaceName="bot-picker")
+                                      marketplaceName="righty")
             elif args[0] == "remove":
                 del installed[args[1].split("@")[0]]
             else:
@@ -125,6 +125,11 @@ class BotTests(unittest.TestCase):
         with patch.object(cli, "codex", side_effect=codex):
             cli.sync(self.config, root)
             cli.sync(self.config, root)
+            marketplace = json.loads((root / ".agents/plugins/marketplace.json").read_text())
+            self.assertEqual(marketplace["name"], "righty")
+            self.assertEqual(marketplace["interface"]["displayName"], "Righty")
+            servers = json.loads((root / "plugins/coder/.mcp.json").read_text())["mcpServers"]
+            self.assertIn("righty.cli", servers["righty-coder"]["args"])
             self.assertCountEqual(additions, [*self.bots, "studio", "wechat-article"])
             initial = len(additions)
             self.config.write_text(original.replace('name = "Coder"', 'name = "Code Inspector"') +
@@ -134,6 +139,31 @@ class BotTests(unittest.TestCase):
             self.config.write_text(original)
             cli.sync(self.config, root)
             self.assertNotIn("writer", installed)
+
+    def test_upgrade_keeps_config_and_state_paths(self):
+        old_config = self.root / ".config/bot-picker/bots.toml"
+        old_config.parent.mkdir(parents=True)
+        old_config.write_text("original")
+        state_home = self.root / "state"
+        old_run = state_home / "bot-picker/runs/example/state.json"
+        old_run.parent.mkdir(parents=True)
+        old_run.write_text("saved")
+        with patch.object(Path, "home", return_value=self.root), patch.dict(
+            os.environ, XDG_STATE_HOME=str(state_home), XDG_DATA_HOME=str(self.root / "data")
+        ), patch.object(cli, "sync") as sync:
+            for command in ("righty", "bots"):
+                with patch.object(sys, "argv", [command, "sync"]):
+                    cli.main()
+                sync.assert_called_with(old_config, self.root / "data/righty")
+        self.assertEqual((self.root / ".config/righty/bots.toml").read_text(), "original")
+        self.assertEqual((state_home / "righty/runs/example/state.json").resolve(), old_run)
+
+    def test_upgrade_respects_existing_righty_directory(self):
+        (self.root / "bot-picker").mkdir()
+        current = self.root / "righty"
+        current.mkdir()
+        cli.link_previous_install(self.root)
+        self.assertFalse(current.is_symlink())
 
     def test_results_and_errors(self):
         self.assertEqual(answer("agy", b'{"status":"SUCCESS","response":"ok"}', self.root)[0], "ok")
@@ -153,15 +183,15 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=tmp.name))
-        os.environ.pop("BOT_PICKER_CHILD", None)
+        os.environ.pop("RIGHTY_CHILD", None)
         self.bot = Bot("Creator", "agy", "Write", "test-model")
 
     async def test_cli_failure_and_recursion(self):
-        with patch("bot_picker.runner.command", return_value=([sys.executable, "-c",
+        with patch("righty.runner.command", return_value=([sys.executable, "-c",
                    "import sys; print('invalid model',file=sys.stderr); sys.exit(2)"], b"")):
             result = await run("creator", self.bot, self.root, "hello", "")
             self.assertIn("invalid model", result["error"])
-        with patch.dict(os.environ, BOT_PICKER_CHILD="1"):
+        with patch.dict(os.environ, RIGHTY_CHILD="1"):
             result = await run("creator", self.bot, self.root, "hello", "")
             self.assertIn("Nested", result["error"])
 
@@ -192,7 +222,7 @@ print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response":
         for code in (0, 1):
             stdout = json.dumps({"event": "result", "result": envelope})
             cmd = [sys.executable, "-c", f"import sys;print({stdout!r});sys.exit({code})"]
-            with self.subTest(code=code), patch("bot_picker.runner.command", return_value=(cmd, b"")):
+            with self.subTest(code=code), patch("righty.runner.command", return_value=(cmd, b"")):
                 result = await run("creator", self.bot, self.root, "review", "")
                 self.assertEqual(result["error_kind"], "permission_denied")
                 self.assertIn("command", result["error"])
@@ -202,7 +232,7 @@ print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response":
         for provider in ("agy", "codex"):
             with self.subTest(provider=provider):
                 script = "import sys;print('usage');print('invalid option',file=sys.stderr);sys.exit(2)"
-                with patch("bot_picker.runner.command", return_value=([sys.executable, "-c", script], b"")):
+                with patch("righty.runner.command", return_value=([sys.executable, "-c", script], b"")):
                     result = await run("worker", replace(self.bot, provider=provider), self.root, "check", "")
                 self.assertIn("exited 2: invalid option", result["error"])
         for event in ({"type": "turn.failed", "error": {"message": "model unavailable"}},
@@ -210,7 +240,7 @@ print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response":
             for code in (0, 1):
                 with self.subTest(event=event, code=code):
                     cmd = [sys.executable, "-c", f"print({json.dumps(event)!r});exit({code})"]
-                    with patch("bot_picker.runner.command", return_value=(cmd, b"")):
+                    with patch("righty.runner.command", return_value=(cmd, b"")):
                         result = await run("coder", replace(self.bot, provider="codex"), self.root, "check", "")
                     self.assertIn("model unavailable", result["error"])
 
@@ -219,7 +249,7 @@ print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response":
                   {"event": "cleanup", "status": "done"}]
         stdout = "\n".join(map(json.dumps, events))
         cmd = [sys.executable, "-c", f"print({stdout!r})"]
-        with patch("bot_picker.runner.command", return_value=(cmd, b"")):
+        with patch("righty.runner.command", return_value=(cmd, b"")):
             result = await run("creator", self.bot, self.root, "check", "")
         self.assertEqual(result["text"], "done")
 
@@ -228,7 +258,7 @@ print(json.dumps({"event": "result", "result": {"status": "SUCCESS", "response":
                   "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
                   "Path('pid').write_text(str(os.getpid())); time.sleep(20)")
         for cancel in (False, True):
-            with self.subTest(cancel=cancel), patch("bot_picker.runner.command",
+            with self.subTest(cancel=cancel), patch("righty.runner.command",
                     return_value=([sys.executable, "-c", script], b"")):
                 task = asyncio.create_task(run("creator", replace(self.bot, timeout=1),
                                                self.root, "hello", ""))

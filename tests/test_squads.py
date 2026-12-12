@@ -3,12 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bot_picker.config import registry
-from bot_picker.runner import answer, command, structured_command
-from bot_picker.squad import squad_member
+from righty.config import registry
+from righty.runner import answer, command, structured_command
+from righty.squad import squad_member
 
 
-DEFAULTS = Path(__file__).resolve().parents[1] / "bot_picker/defaults.toml"
+DEFAULTS = Path(__file__).resolve().parents[1] / "righty/defaults.toml"
 
 
 class SquadTests(unittest.TestCase):

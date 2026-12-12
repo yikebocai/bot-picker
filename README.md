@@ -1,4 +1,6 @@
-# Bot Picker
+# Righty
+
+**Get the right agent for the job.**
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -17,25 +19,33 @@ Pick a bot with `@` in the Codex desktop app to delegate a task to a local CLI. 
 Use a local project on macOS or Linux. You'll need Python 3.11 or later, [uv](https://docs.astral.sh/uv/), a Codex CLI with the `codex plugin` command, and the CLI for each bot you intend to use. Sign in to those CLIs. Run `agy models` or `grok models` to check the model IDs available to your account.
 
 ```sh
-git clone https://github.com/yikebocai/bot-picker.git
-cd bot-picker
+git clone https://github.com/yikebocai/righty.git
+cd righty
 uv sync --locked
-uv run --locked bots sync
+uv run --locked righty sync
 ```
 
 Open a local project in the Codex desktop app. Type `@Coder`, select the plugin from the menu, and ask “Review the current diff. Could a retry publish the same item twice?” If the menu hasn't refreshed, restart the app. Use this command to check which plugins are installed.
 
 ```sh
-codex plugin list --marketplace bot-picker
+codex plugin list --marketplace righty
 ```
 
 See the [configuration example](#configuration-example) for a complete `bots.toml` and four instruction files.
+
+### Upgrading from Bot Picker
+
+Run `uv sync --locked` and `uv run --locked righty sync` in the renamed checkout. The `bots` command remains an alias for `righty`. Keep your `bots.toml`, bot IDs and squad names.
+
+On first sync, if an old configuration or state directory exists and its Righty counterpart is missing, Righty links the new path to the original directory. This keeps custom instructions, review snapshots and run IDs usable. Keep the original directories in place. Existing Righty directories take precedence. For a custom configuration, pass the original file with `--config`.
+
+Verify your roles with `codex plugin list --marketplace righty`. To avoid duplicate mentions, remove the old copies with `codex plugin remove <id>@bot-picker` for each installed role, then run `codex plugin marketplace remove bot-picker` and reconnect Codex.
 
 ## Configure a bot
 
 Use `[bots.<id>].instructions` for general responsibilities, methods and output standards. The CLI receives these instructions on direct mentions and squad assignments. Put workflow steps, handoffs and acceptance criteria in `[squads.<id>].instructions`. Codex reads them as the leader and includes relevant requirements and materials in each assignment. For example, Reviewer checks evidence independently. WeChat-Article tells Codex to provide the draft and sources and request an explicit review decision before formatting.
 
-The first sync creates `~/.config/bot-picker/bots.toml` from the [bundled defaults](bot_picker/defaults.toml). Each bot has a stable ID, a display name, a provider and instructions. Edit an existing bot table to customize its role. To add a bot, use a new ID and display name, then run sync.
+The first sync creates `~/.config/righty/bots.toml` from the [bundled defaults](righty/defaults.toml). Each bot has a stable ID, a display name, a provider and instructions. Edit an existing bot table to customize its role. To add a bot, use a new ID and display name, then run sync.
 
 ```toml
 [bots.reviewer]
@@ -47,15 +57,15 @@ timeout = 1800
 idle_timeout = 600
 ```
 
-Use `provider` to select `agy`, `grok` or `codex`. All three accept optional `model` and `effort` fields. Omit either field to leave that choice to the CLI. Bot Picker passes model IDs unchanged, including Antigravity IDs such as `gemini-4-neon-high`. It maps `effort` to `--effort` for Antigravity, `--reasoning-effort` for Grok and `model_reasoning_effort` for Codex.
+Use `provider` to select `agy`, `grok` or `codex`. All three accept optional `model` and `effort` fields. Omit either field to leave that choice to the CLI. Righty passes model IDs unchanged, including Antigravity IDs such as `gemini-4-neon-high`. It maps `effort` to `--effort` for Antigravity, `--reasoning-effort` for Grok and `model_reasoning_effort` for Codex.
 
-Coder defaults to `model = "gpt-6.3-astra"` and `effort = "high"`. Model availability depends on your CLI version and account. If you have multiple installations, set `executable` to the absolute path of the CLI binary in that bot's table. Otherwise Bot Picker looks up the provider on `PATH`.
+Coder defaults to `model = "gpt-6.3-astra"` and `effort = "high"`. Model availability depends on your CLI version and account. If you have multiple installations, set `executable` to the absolute path of the CLI binary in that bot's table. Otherwise Righty looks up the provider on `PATH`.
 
-Changes to the provider, model, effort, instructions or timeout take effect on the next call. After adding, renaming or removing a bot, run `uv run --locked bots sync` from the repository. To use a different configuration file, run `uv run --locked bots --config /absolute/path/bots.toml sync`. The generated marketplace lives in `~/.local/share/bot-picker` by default. Sync again after moving the checkout or rebuilding its Python environment.
+Changes to the provider, model, effort, instructions or timeout take effect on the next call. After adding, renaming or removing a bot, run `uv run --locked righty sync` from the repository. To use a different configuration file, run `uv run --locked righty --config /absolute/path/bots.toml sync`. The generated marketplace lives in `~/.local/share/righty` by default. Sync again after moving the checkout or rebuilding its Python environment.
 
 By default, the host shell launches each worker with tool confirmations skipped and no CLI sandbox. Workers can modify files accessible to the host process. This applies to direct mentions and squad assignments. Omit `sandbox` to use this default. Explicit sandbox settings still apply to individual bots. Codex supports `read-only` and `workspace-write`. For Antigravity and Grok, `read-only` selects their sandboxed plan mode.
 
-Antigravity receives one user message over standard input using its stream-json protocol. When a tool needs confirmation in a non-interactive run and the CLI returns no answer, Bot Picker reports `permission_denied` and the action type. Include the relevant diff or source excerpts in the assignment when available.
+Antigravity receives one user message over standard input using its stream-json protocol. When a tool needs confirmation in a non-interactive run and the CLI returns no answer, Righty reports `permission_denied` and the action type. Include the relevant diff or source excerpts in the assignment when available.
 
 ## Use a squad
 
@@ -71,13 +81,13 @@ instructions = "Choose members as needed. Give each one a concrete task, relevan
 max_handoffs = 3
 ```
 
-Run `bots sync` after adding, renaming or removing a squad. Changes to an existing squad's instructions and roster apply on the next run. Older configuration files can keep their `leader` field during migration. Codex ignores it and dispatches only bots listed in `members`.
+Run `righty sync` after adding, renaming or removing a squad. Changes to an existing squad's instructions and roster apply on the next run. Older configuration files can keep their `leader` field during migration. Codex ignores it and dispatches only bots listed in `members`.
 
 Codex coordinates the squad. Each member reports only to Codex, which passes relevant outputs to the next member. Codex uses the squad instructions and actual results to choose each step. It handles actions explicitly assigned to the leader and delegates member work, including revisions. The plugin provides this policy through MCP server instructions and repeats it in the `system_prompt` field on start and resume. The host controls its own system messages.
 
 After an execution error, Codex checks for partial effects before retrying the same member and task with the latest revision. It can add corrective context. Two consecutive errors for the same member and identical task in one run set `fallback_allowed` to true. Cancellation, interruption and delivery replays cannot grant this permission. A successful response requesting changes counts as completed work.
 
-Codex may then cover that assignment alone and must record the output with `record_fallback_<squad>` before continuing. Bot Picker checks eligibility, records the leader separately and clears the permission. It rejects finishing an empty run or an unresolved assignment. It cannot inspect work the host does outside the plugin.
+Codex may then cover that assignment alone and must record the output with `record_fallback_<squad>` before continuing. Righty checks eligibility, records the leader separately and clears the permission. It rejects finishing an empty run or an unresolved assignment. It cannot inspect work the host does outside the plugin.
 
 Assignments run one at a time. The default budget is three completed member assignments. Failed attempts, interruptions and leader substitutions do not spend that budget. Each member uses its own CLI, model and timeout. Runs save their brief, assignments and results across restarts.
 
@@ -85,10 +95,10 @@ Each assignment requires its run ID and revision. Resend the same revision when 
 
 ## Configuration example
 
-The first `uv run --locked bots sync` creates this layout when the default configuration is missing. The example defines five bots and one squad. For the full defaults, including Studio, see [defaults.toml](bot_picker/defaults.toml) and [instructions/](bot_picker/instructions).
+The first `uv run --locked righty sync` creates this layout when the default configuration is missing. The example defines five bots and one squad. For the full defaults, including Studio, see [defaults.toml](righty/defaults.toml) and [instructions/](righty/instructions).
 
 ```text
-~/.config/bot-picker/
+~/.config/righty/
 ├── bots.toml
 └── instructions/
     ├── wechat-article.md
@@ -160,7 +170,7 @@ Each block below is a short example. Follow its filename to see the full bundled
 
 Codex reads the full squad brief. A heading such as `## @coder` also sends that section directly to Coder on assignments from this squad. The section ends at the next level-two heading or the end of the combined instructions.
 
-#### [`instructions/wechat-article.md`](bot_picker/instructions/wechat-article.md)
+#### [`instructions/wechat-article.md`](righty/instructions/wechat-article.md)
 
 ```markdown
 ## Editorial workflow
@@ -170,7 +180,7 @@ After review, ask Coder for article.html first, then the Redig page and index en
 Submit the draft, both previews, the entry and any assets for human review. Stop here.
 ```
 
-#### [`instructions/wechat-redig.md`](bot_picker/instructions/wechat-redig.md)
+#### [`instructions/wechat-redig.md`](righty/instructions/wechat-redig.md)
 
 ```markdown
 ## @coder
@@ -180,7 +190,7 @@ Save one list item in redig-entry.html beside the draft. Leave the site index un
 Omit WeChat controls and inline styles. Do not commit or push.
 ```
 
-#### [`instructions/wechat-publish.md`](bot_picker/instructions/wechat-publish.md)
+#### [`instructions/wechat-publish.md`](righty/instructions/wechat-publish.md)
 
 ```markdown
 ## Publication by the Codex leader
@@ -191,7 +201,7 @@ its assets and its index change. Push the website's main branch and verify deplo
 Record the verified URL for each channel. Check uncertain outcomes before retrying.
 ```
 
-#### [`instructions/wechat-style.md`](bot_picker/instructions/wechat-style.md)
+#### [`instructions/wechat-style.md`](righty/instructions/wechat-style.md)
 
 ```markdown
 ## @coder
@@ -203,9 +213,9 @@ Copy the body from the summary onward. Exclude the title and toolbar.
 
 ### Apply changes
 
-Edit trusted instruction files locally. Changes take effect on the next call without syncing. Missing files, empty files and nested includes cause a configuration error. After adding, renaming or removing a bot or squad, run `uv run --locked bots sync` from the repository.
+Edit trusted instruction files locally. Changes take effect on the next call without syncing. Missing files, empty files and nested includes cause a configuration error. After adding, renaming or removing a bot or squad, run `uv run --locked righty sync` from the repository.
 
-Sync preserves existing configurations. To upgrade, copy any missing files from [instructions/](bot_picker/instructions) beside your TOML and merge the relevant tables. Check the website path, channel URLs and publication steps before using them.
+Sync preserves existing configurations. To upgrade, copy any missing files from [instructions/](righty/instructions) beside your TOML and merge the relevant tables. Check the website path, channel URLs and publication steps before using them.
 
 ## Review and publication
 
@@ -221,7 +231,7 @@ The host records the human message, version, digest and selected channels. Pytho
 
 Record verified public URLs individually. `failed` permits a retry only after confirming nothing went live. `unknown` locks that channel until reconciliation. After a lost response, inspect status before continuing. Use the latest revision for each change. Repeating a successful channel in the same version is blocked. A newer version points to the existing publication for an update. Retain the same run ID for these protections.
 
-Runs and version files are under `~/.local/state/bot-picker/runs` or the corresponding `$XDG_STATE_HOME` path. Old article runs remain accessible by ID. Review and publication tools are generic. Configure `[publishing.<squad-id>]` with channel IDs and HTTPS URL prefixes ending in a slash to enable the review gate for new runs.
+Runs and version files are under `~/.local/state/righty/runs` or the corresponding `$XDG_STATE_HOME` path. Old article runs remain accessible by ID. Review and publication tools are generic. Configure `[publishing.<squad-id>]` with channel IDs and HTTPS URL prefixes ending in a slash to enable the review gate for new runs.
 
 ## How it works
 
@@ -237,4 +247,4 @@ uv run --locked python -m unittest discover -s tests -v
 
 The suite runs locally with test doubles and covers routing, model arguments, project roots, configuration changes, plugin sync, squads, CLI failures, timeouts and cancellation.
 
-Worker diagnostics are saved under `~/.local/state/bot-picker/workers/<run_id>/` (or `$XDG_STATE_HOME/bot-picker/workers/`). Run `bots status` to inspect the 20 most recently updated workers, or `bots status <run_id>` for one worker. Status snapshots contain timings, event counts, tool step identifiers and the agy conversation ID. Antigravity also writes its own `agy.log` there. Returned results include `progress_path`, `log_path` for agy, and `timeout_kind` (`total` or `idle`) on timeout. Squad checkpoints retain the diagnostic links. Snapshots exclude response deltas and tool arguments. CLI logs may contain task details. These local files persist until removed. Reconnect plugins after upgrading to load the updated runner.
+Worker diagnostics are saved under `~/.local/state/righty/workers/<run_id>/` (or `$XDG_STATE_HOME/righty/workers/`). Run `righty status` to inspect the 20 most recently updated workers, or `righty status <run_id>` for one worker. Status snapshots contain timings, event counts, tool step identifiers and the agy conversation ID. Antigravity also writes its own `agy.log` there. Returned results include `progress_path`, `log_path` for agy, and `timeout_kind` (`total` or `idle`) on timeout. Squad checkpoints retain the diagnostic links. Snapshots exclude response deltas and tool arguments. CLI logs may contain task details. These local files persist until removed. Reconnect plugins after upgrading to load the updated runner.

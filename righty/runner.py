@@ -194,15 +194,15 @@ async def run(key: str, bot: Bot, cwd: Path, task: str, context: str,
               "requested_model": bot.model or None, "requested_effort": bot.effort or None}
     progress = None
     try:
-        if os.environ.get("BOT_PICKER_CHILD"):
-            raise ValueError("Nested Bot Picker calls are disabled.")
+        if os.environ.get("RIGHTY_CHILD"):
+            raise ValueError("Nested Righty calls are disabled.")
         if not task.strip():
             raise ValueError("Task must contain text.")
         prompt = f"{bot.instructions}\n\nTask:\n{task}"
         if context:
             prompt += f"\n\nContext from the current conversation:\n{context}"
         progress = Progress(result, cwd, bot)
-        with tempfile.TemporaryDirectory(prefix="bot-picker-") as directory:
+        with tempfile.TemporaryDirectory(prefix="righty-") as directory:
             temp = Path(directory)
             args, stdin = command(bot, cwd, prompt, temp)
             if bot.provider == "agy":
@@ -210,7 +210,7 @@ async def run(key: str, bot: Bot, cwd: Path, task: str, context: str,
                          "--print-timeout", f"{bot.timeout}s"]
             if schema is not None:
                 args = structured_command(args, bot.provider, schema, temp, grok_disable_tools=grok_disable_tools)
-            env = dict(os.environ, BOT_PICKER_CHILD="1")
+            env = dict(os.environ, RIGHTY_CHILD="1")
             launch = asyncio.create_task(asyncio.create_subprocess_exec(
                 *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE, env=env, cwd=cwd, start_new_session=True))

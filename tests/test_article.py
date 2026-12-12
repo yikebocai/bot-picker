@@ -12,10 +12,10 @@ from unittest.mock import patch
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from bot_picker.config import registry
-from bot_picker.runs import SquadRuns
-from bot_picker.server import handoff
-from bot_picker.squad import MEMBER_INSTRUCTIONS, squad_system_prompt
+from righty.config import registry
+from righty.runs import SquadRuns
+from righty.server import handoff
+from righty.squad import MEMBER_INSTRUCTIONS, squad_system_prompt
 
 
 class HostRoutingTests(unittest.IsolatedAsyncioTestCase):
@@ -60,7 +60,7 @@ max_handoffs=3
         with self.assertRaises(ValueError):
             record(0)
         errors = [dict(status="error", run_id=str(i), error="Timeout") for i in range(5)]
-        with patch("bot_picker.runs.run", side_effect=errors) as worker:
+        with patch("righty.runs.run", side_effect=errors) as worker:
             first = await self.assign(0)
             self.assertFalse(first["fallback_allowed"])
             self.assertEqual((await self.assign(0))["consecutive_failures"], 1)
@@ -89,13 +89,13 @@ max_handoffs=3
             record(5, result="different")
         with self.assertRaises(ValueError):
             record(6)
-        with patch("bot_picker.runs.run", return_value=dict(status="error", run_id="new", error="Timeout")):
+        with patch("righty.runs.run", return_value=dict(status="error", run_id="new", error="Timeout")):
             self.assertEqual((await self.assign(6, task="revise"))["consecutive_failures"], 1)
 
     async def test_failed_worker_replay_recovery_and_budget(self):
         error = dict(status="error", run_id="attempt1", error="Timeout")
         ok = dict(status="completed", run_id="attempt2", text="needs evidence")
-        with patch("bot_picker.runs.run", side_effect=[error, ok, ok, ok]) as worker:
+        with patch("righty.runs.run", side_effect=[error, ok, ok, ok]) as worker:
             self.assertEqual((await self.assign(0))["remaining_handoffs"], 3)
             self.assertEqual((await self.assign(0))["revision"], 1)
             retry = await self.assign(1)
@@ -131,7 +131,7 @@ max_handoffs=3
         async def wait(*args):
             started.set()
             await asyncio.Future()
-        with patch("bot_picker.runs.run", side_effect=wait) as worker:
+        with patch("righty.runs.run", side_effect=wait) as worker:
             task = asyncio.create_task(self.assign(0))
             await asyncio.wait_for(started.wait(), 1)
             self.assertEqual(self.store.status(self.id, self.root, 3)["status"], "running")
@@ -161,7 +161,7 @@ max_handoffs=3
         self.assertEqual(self.store.status(self.id, self.root, 3, True)["outputs"]["draft"], "third version")
         with self.assertRaises(ValueError):
             self.store.status(self.id, self.root.parent, 3)
-        with patch("bot_picker.runs.run", return_value=dict(run_id="child", status="completed", text="ok")):
+        with patch("righty.runs.run", return_value=dict(run_id="child", status="completed", text="ok")):
             reply = await self.assign(3, "alpha")
         self.assertEqual(reply["remaining_handoffs"], 0)
 
@@ -171,7 +171,7 @@ max_handoffs=3
         binary.write_text("#!" + sys.executable + "\nimport sys\nsys.stdin.read()\nsys.exit(2)\n")
         binary.chmod(0o700)
         params = StdioServerParameters(command=sys.executable, cwd=str(self.root),
-            args=["-I", "-m", "bot_picker.cli", "--config", str(self.config), "serve", "desk"],
+            args=["-I", "-m", "righty.cli", "--config", str(self.config), "serve", "desk"],
             env={"PATH": str(self.root), "XDG_STATE_HOME": str(self.root)})
         async with stdio_client(params) as (r, w), ClientSession(r, w) as client:
             await client.initialize()
@@ -219,7 +219,7 @@ print(json.dumps({'type':'turn.completed'}))
 """)
         binary.chmod(0o700)
         params = StdioServerParameters(command=sys.executable, cwd=str(self.root),
-            args=["-I","-m","bot_picker.cli","--config",str(self.config),"serve","desk"],
+            args=["-I","-m","righty.cli","--config",str(self.config),"serve","desk"],
             env={"PATH":str(self.root)+os.pathsep+os.environ["PATH"], "XDG_STATE_HOME":str(self.root)})
         async with stdio_client(params) as (r,w), ClientSession(r,w) as client:
             initialized = await client.initialize()

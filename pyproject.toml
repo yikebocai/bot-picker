@@ -3,14 +3,18 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "bot-picker"
+name = "righty"
 version = "0.1.0"
-description = "Delegate from Codex to named local CLI bots."
+description = "Get the right agent for the job. Delegate tasks to local CLI agents and squads in Codex."
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.18,<2"]
 
+[project.urls]
+Repository = "https://github.com/yikebocai/righty"
+
 [project.scripts]
-bots = "bot_picker.cli:main"
+righty = "righty.cli:main"
+bots = "righty.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["bot_picker"]
+packages = ["righty"]

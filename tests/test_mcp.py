@@ -12,13 +12,13 @@ from unittest.mock import patch
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 
-from bot_picker import cli
+from righty import cli
 
 
 class RoleEndpointTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
-        os.environ.pop("BOT_PICKER_CHILD", None)
+        os.environ.pop("RIGHTY_CHILD", None)
 
     async def test_host_signals_return_interrupted_and_reap_worker(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -35,7 +35,7 @@ time.sleep(10)
 """)
             binary.chmod(0o700)
             host = await asyncio.create_subprocess_exec(
-                sys.executable, "-I", "-m", "bot_picker.cli", "--config", str(config), "run-write", "writer",
+                sys.executable, "-I", "-m", "righty.cli", "--config", str(config), "run-write", "writer",
                 cwd=root, env=dict(os.environ, PATH=folder, XDG_STATE_HOME=folder),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             io = asyncio.create_task(host.communicate(b'{"task":"probe"}'))
@@ -85,7 +85,7 @@ time.sleep(10)
                 clients = {}
                 for key in ("inspector", "pair"):
                     params = StdioServerParameters(command=sys.executable, cwd=str(root),
-                        args=["-I", "-m", "bot_picker.cli", "--config", str(config), "serve", key],
+                        args=["-I", "-m", "righty.cli", "--config", str(config), "serve", key],
                         env={"PATH": str(root), "XDG_STATE_HOME": str(root)})
                     reader, writer = await stack.enter_async_context(stdio_client(params))
                     clients[key] = await stack.enter_async_context(ClientSession(reader, writer))
@@ -137,7 +137,7 @@ time.sleep(10)
                               "sys.argv[sys.argv.index('--model')+1] + ' ' + os.getcwd()}))\n")
             binary.chmod(0o755)
             params = StdioServerParameters(
-                command=sys.executable, args=["-I", "-m", "bot_picker.cli", "--config",
+                command=sys.executable, args=["-I", "-m", "righty.cli", "--config",
                                               str(config), "serve", "creator"],
                 cwd=str(root), env={"PATH": str(root) + os.pathsep + os.environ["PATH"],
                                     "XDG_STATE_HOME": str(root)})
@@ -193,7 +193,7 @@ time.sleep(10)
                               "prompt = json.load(sys.stdin)['message']['content']\n"
                               "print(json.dumps({'event':'result','result':{'status':'SUCCESS','response':prompt}}))\n")
             worker.chmod(0o755)
-            params = StdioServerParameters(command=sys.executable, args=["-I", "-m", "bot_picker.cli",
+            params = StdioServerParameters(command=sys.executable, args=["-I", "-m", "righty.cli",
                 "--config", str(config), "serve", "studio"], cwd=str(root), env={"PATH": str(root), "XDG_STATE_HOME": str(root)})
             async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
                 await session.initialize()

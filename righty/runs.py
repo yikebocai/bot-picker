@@ -99,7 +99,7 @@ class SquadRuns:
         self.config = config
         self.key = key
         home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-        self.directory = directory or home / "bot-picker"
+        self.directory = directory or home / "righty"
 
     def start(self, project, task, context, squad):
         if not task.strip():
@@ -175,7 +175,7 @@ class SquadRuns:
         return matches
 
     def transition(self, run_id, project, squad, revision, action, **params):
-        if os.environ.get("BOT_PICKER_CHILD"):
+        if os.environ.get("RIGHTY_CHILD"):
             raise ValueError("Only the host may manage review or publication")
         with self.locked(run_id, project) as (path, state):
             require_revision(state, revision)

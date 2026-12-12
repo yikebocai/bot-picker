@@ -27,7 +27,7 @@ def agy_payload(event):
 class Progress:
     def __init__(self, result, cwd, bot):
         home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-        self.folder = home / "bot-picker/workers" / result["run_id"]
+        self.folder = home / "righty/workers" / result["run_id"]
         self.folder.mkdir(parents=True, mode=0o700)
         self.path = self.folder / "status.json"
         self.started = self.last_activity = time.monotonic()
@@ -185,7 +185,7 @@ async def collect(process, stdin, provider, progress, idle_timeout):
 
 def worker_status(run_id=None):
     home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-    root = home / "bot-picker/workers"
+    root = home / "righty/workers"
     if run_id is not None:
         if str(uuid.UUID(run_id)) != run_id:
             raise ValueError("Invalid worker run ID")

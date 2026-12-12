@@ -8,9 +8,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from bot_picker.config import Bot, parse_bots
-from bot_picker.progress import worker_status
-from bot_picker.runner import run
+from righty.config import Bot, parse_bots
+from righty.progress import worker_status
+from righty.runner import run
 
 
 class StreamingTests(unittest.IsolatedAsyncioTestCase):
@@ -19,11 +19,11 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.enterContext(patch.dict(os.environ, XDG_STATE_HOME=str(self.root)))
-        os.environ.pop("BOT_PICKER_CHILD", None)
+        os.environ.pop("RIGHTY_CHILD", None)
         self.bot = Bot("Reviewer", "agy", "Review", "model", timeout=5, idle_timeout=1)
 
     async def execute(self, script, bot=None):
-        with patch("bot_picker.runner.command", return_value=([sys.executable, "-u", "-c", script], b"")):
+        with patch("righty.runner.command", return_value=([sys.executable, "-u", "-c", script], b"")):
             return await run("reviewer", bot or self.bot, self.root, "check", "")
 
     async def test_progress_and_session_survive_until_final_without_content(self):
@@ -86,7 +86,7 @@ print(json.dumps({"event":"result","result":{"status":"SUCCESS","response":"revi
             await release.wait()
             return children[0]
 
-        with patch("bot_picker.runner.asyncio.create_subprocess_exec", delayed_launch):
+        with patch("righty.runner.asyncio.create_subprocess_exec", delayed_launch):
             task = asyncio.create_task(self.execute("import time; time.sleep(10)"))
             try:
                 await asyncio.wait_for(started.wait(), timeout=3)

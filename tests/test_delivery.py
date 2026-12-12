@@ -9,11 +9,11 @@ from unittest.mock import patch
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from bot_picker import cli
-from bot_picker.config import registry
-from bot_picker.runs import SquadRuns
-from bot_picker.server import handoff
-from bot_picker.squad import squad_member
+from righty import cli
+from righty.config import registry
+from righty.runs import SquadRuns
+from righty.server import handoff
+from righty.squad import squad_member
 
 
 class ReviewFlow(unittest.IsolatedAsyncioTestCase):
@@ -44,7 +44,7 @@ social="https://mp.weixin.qq.com/s/"
         self.squad = squads["desk"]
         self.store = SquadRuns(self.config, "desk", self.root)
         self.id = self.store.start(self.project, "write", "", self.squad)["run_id"]
-        with patch("bot_picker.runs.run", return_value=dict(status="completed", run_id="1", text="done")):
+        with patch("righty.runs.run", return_value=dict(status="completed", run_id="1", text="done")):
             await self.assign(0)
         self.rev = 1
 
@@ -104,7 +104,7 @@ social="https://mp.weixin.qq.com/s/"
         self.assertEqual(await self.assign(self.rev), pending)
         ref = pending["stdin"]["assignment"]
         self.assertEqual(ref["revision"], self.rev + 1)
-        with patch("bot_picker.runs.run", return_value=dict(status="completed", run_id="2", text="done")) as worker:
+        with patch("righty.runs.run", return_value=dict(status="completed", run_id="2", text="done")) as worker:
             done = await self.store.execute_host(ref, "a", self.project, self.squad, self.bots["a"])
             self.assertIn("change layout", worker.await_args.args[-1])
         self.rev = done["revision"]
@@ -197,7 +197,7 @@ social="https://mp.weixin.qq.com/s/"
 
     async def test_uncertain_channel_does_not_block_an_independent_target(self):
         self.submit()
-        with patch.dict(os.environ, BOT_PICKER_CHILD="1"), self.assertRaises(ValueError):
+        with patch.dict(os.environ, RIGHTY_CHILD="1"), self.assertRaises(ValueError):
             self.approve("social")
         self.approve("site", "social")
         pid = self.reserve("social")
@@ -216,11 +216,11 @@ social="https://mp.weixin.qq.com/s/"
 
     async def test_real_mcp_review_and_publish_protocol(self):
         params = StdioServerParameters(command=sys.executable, cwd=str(self.project),
-            args=["-I", "-m", "bot_picker.cli", "--config", str(self.config), "serve", "desk"],
+            args=["-I", "-m", "righty.cli", "--config", str(self.config), "serve", "desk"],
             env={"PATH": os.environ["PATH"], "XDG_STATE_HOME": str(self.root)})
-        # The MCP process uses XDG_STATE_HOME/bot-picker as its state directory.
-        (self.root / "bot-picker").mkdir()
-        (self.root / "runs").rename(self.root / "bot-picker" / "runs")
+        # The MCP process uses XDG_STATE_HOME/righty as its state directory.
+        (self.root / "righty").mkdir()
+        (self.root / "runs").rename(self.root / "righty" / "runs")
         async with stdio_client(params) as (r, w), ClientSession(r, w) as session:
             await session.initialize()
             ref = dict(cwd=str(self.project), run_id=self.id, revision=1)

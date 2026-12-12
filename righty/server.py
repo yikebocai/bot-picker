@@ -16,7 +16,7 @@ from .runner import run, workspace
 
 def handoff(config: Path, command: str, key: str, project: Path, task: str, context: str) -> dict:
     return {"status": "requires_host_execution", "cwd": str(project),
-            "argv": [sys.executable, "-I", "-m", "bot_picker.cli", "--config", str(config),
+            "argv": [sys.executable, "-I", "-m", "righty.cli", "--config", str(config),
                      command, key], "stdin": {"task": task, "context": context}}
 
 
@@ -42,7 +42,7 @@ async def serve(config: Path, key: str):
     # MCP supplies server instructions at initialization. Repeat them on run/resume
     # for clients that only surface individual tool results to the host model.
     system_prompt = squad_system_prompt(suffix) if configured is not None else None
-    server = FastMCP(f"Bot Picker / {key}", instructions=system_prompt)
+    server = FastMCP(f"Righty / {key}", instructions=system_prompt)
     runs = SquadRuns(config, key)
 
     @server.tool(name=f"run_{suffix}")
